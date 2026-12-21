@@ -130,3 +130,21 @@ table.tbl td.n { text-align: left; }
 .kv { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
 .kv:last-child { border-bottom: 0; }
 .code { direction: ltr; font-family: monospace; background: #eef1f0; padding: 10px; border-radius: 8px; word-break: break-all; font-size: 14px; user-select: all; }
+
+/* voice assistant */
+.fab.mic { left: auto; right: 18px; width: 56px; height: 56px; padding: 0; border-radius: 50%; font-size: 24px; display: flex; align-items: center; justify-content: center; }
+.micbtn { display: block; margin: 14px auto 8px; width: 88px; height: 88px; border-radius: 50%; border: 0; background: var(--brand); color: #fff; font-size: 38px; cursor: pointer; box-shadow: 0 6px 16px rgba(15,118,110,.35); }
+.micbtn.on { background: var(--danger); animation: micpulse 1.2s ease-in-out infinite; }
+@keyframes micpulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(185,28,28,.45); } 50% { box-shadow: 0 0 0 16px rgba(185,28,28,0); } }
+.vstatus { text-align: center; color: var(--muted); font-size: 14px; min-height: 20px; margin-bottom: 6px; }
+.vheard { text-align: center; font-size: 20px; font-weight: 600; min-height: 28px; margin-bottom: 12px; }
+.vheard.small { font-size: 14px; font-weight: 400; color: var(--muted); text-align: start; }
+.vtype { display: flex; gap: 8px; margin-bottom: 10px; }
+.vtype .input { flex: 1; }
+.seg { display: flex; gap: 6px; background: #eef1f0; padding: 4px; border-radius: 12px; }
+.seg button { flex: 1; border: 0; background: transparent; padding: 11px 6px; border-radius: 9px; font-size: 16px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.seg button.on[data-k="debt"] { background: var(--owe); color: #fff; }
+.seg button.on[data-k="payment"] { background: var(--credit); color: #fff; }
+.chips.wrap { flex-wrap: wrap; overflow: visible; }
+.vsum { background: #f0fdfa; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-size: 17px; }
+.vsum:empty { display: none; }

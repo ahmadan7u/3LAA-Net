@@ -461,7 +461,8 @@
       <div class="list" id="clist"></div>
       <div style="height:80px"></div>
     </main>
-    <button class="fab" data-act="newcust">+ زبون</button>`;
+    <button class="fab" data-act="newcust">+ زبون</button>
+    <button class="fab mic" data-act="voice" aria-label="المساعد الصوتي">🎤</button>`;
     const q = document.getElementById('q');
     q.oninput = () => { homeSearch = q.value; paintList(); };
     $app.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => { homeFilter = b.dataset.f; renderHome(); });
@@ -540,7 +541,9 @@
         ${isMgr ? '<button class="btn" data-act="editcust">تعديل الزبون</button>' : ''}
       </div>
       ${isMgr ? '<button class="btn block" data-act="adjust" style="margin-bottom:12px">خصم / شطب دين</button>' : ''}
-    </main>`;
+      <div style="height:70px"></div>
+    </main>
+    <button class="fab mic" data-act="voice" aria-label="المساعد الصوتي">🎤</button>`;
     $app.querySelectorAll('[data-txn]').forEach((el) => el.onclick = () => txnDetails(S.txns.get(el.dataset.txn)));
   }
 
@@ -551,7 +554,7 @@
     bg.onclick = (e) => { if (e.target === bg) closeModal(); };
     if (onMount) onMount($modal.querySelector('.modal'));
   }
-  function closeModal() { $modal.innerHTML = ''; }
+  function closeModal() { stopListening(); $modal.innerHTML = ''; }
 
   function customerForm(c) {
     const isNew = !c;
@@ -927,6 +930,166 @@
       <button class="btn primary block" data-close>تمام</button>`, (m) => { m.querySelector('[data-close]').onclick = closeModal; });
   }
 
+  // ---------- voice assistant ----------
+  // Tap 🎤, say e.g. "سجّل على أبو أحمد عشرين شيكل خبز" or "محمد دفع خمسين".
+  // The phone's speech recognition turns it into text, voice.js reads it, and nothing is saved
+  // until the user checks the card and presses "تأكيد وحفظ".
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null;
+  function stopListening() { if (rec) { const r = rec; rec = null; try { r.abort(); } catch (e) { /* already stopped */ } } }
+  const activeCustomers = () => [...S.customers.values()].filter((c) => c.status !== 'archived');
+
+  function speak(text) {
+    try {
+      if (!window.speechSynthesis) return;
+      const voices = speechSynthesis.getVoices();
+      const v = voices.find((x) => /^ar/i.test(x.lang));
+      if (!v) return; // no Arabic voice on this phone: stay quiet rather than read Arabic badly
+      const u = new SpeechSynthesisUtterance(text); u.voice = v; u.lang = v.lang; u.rate = 1.05;
+      speechSynthesis.cancel(); speechSynthesis.speak(u);
+    } catch (e) { /* speaking back is a nicety only */ }
+  }
+
+  function voiceModal(presetId) {
+    const preset = presetId && S.customers.get(presetId);
+    openModal(`<h2>المساعد الصوتي</h2>
+      <div class="hint" style="margin:0 0 6px">${preset
+        ? `للزبون <b>${esc(preset.name)}</b>. احكي مثلاً: "عشرين شيكل خبز" أو "دفع خمسين"`
+        : 'احكي اسم الزبون والمبلغ، مثلاً:<br>"سجّل على أبو أحمد عشرين شيكل خبز"<br>"محمد سالم دفع خمسين"'}</div>
+      ${SR ? '<button class="micbtn" id="v-mic" aria-label="احكي">🎤</button>' : '<div class="warn">المتصفح هاد ما بيدعم التعرّف على الصوت. اضغط على الخانة تحت واستعمل زر المايك 🎤 بكيبورد الجوال.</div>'}
+      <div class="vstatus" id="v-status"></div>
+      <div class="vheard" id="v-heard"></div>
+      <div class="vtype"><input class="input" id="v-text" placeholder="أو اكتب الجملة هون"><button class="btn primary" id="v-go">تمام</button></div>
+      <button class="btn block" data-close>إلغاء</button>`, (m) => {
+      const $st = m.querySelector('#v-status'), $heard = m.querySelector('#v-heard'), $mic = m.querySelector('#v-mic');
+      const $text = m.querySelector('#v-text');
+      m.querySelector('[data-close]').onclick = closeModal;
+      const understand = (texts) => {
+        texts = texts.map((t) => String(t || '').trim()).filter(Boolean);
+        if (!texts.length) return;
+        stopListening();
+        voiceConfirm(NonoVoice.best(texts, activeCustomers()), presetId);
+      };
+      m.querySelector('#v-go').onclick = () => understand([$text.value]);
+      $text.onkeydown = (e) => { if (e.key === 'Enter') understand([$text.value]); };
+      if (!SR) { setTimeout(() => $text.focus(), 50); return; }
+      const listen = () => {
+        stopListening();
+        const r = new SR(); rec = r;
+        r.lang = /iPhone|iPad|Macintosh/.test(navigator.userAgent) && !/Chrome|CriOS|Android/.test(navigator.userAgent) ? 'ar-SA' : 'ar-JO'; // Apple only knows Saudi Arabic r.interimResults = true; r.maxAlternatives = 4; r.continuous = false;
+        let finalTexts = null;
+        r.onstart = () => { $mic.classList.add('on'); $st.textContent = 'عم بسمعك… احكي هلأ'; };
+        r.onresult = (e) => {
+          const res = e.results[e.results.length - 1];
+          $heard.textContent = [...e.results].map((x) => x[0].transcript).join(' ');
+          if (res.isFinal) finalTexts = [...res].map((a) => a.transcript);
+        };
+        r.onerror = (e) => {
+          if (rec !== r) return;
+          $st.textContent = {
+            'not-allowed': 'لازم تسمح للتطبيق يستعمل المايك (من إعدادات المتصفح).',
+            'service-not-allowed': 'لازم تسمح للتطبيق يستعمل المايك (من إعدادات المتصفح).',
+            network: 'التعرّف على الصوت بدّه نت. بدون نت: اضغط الخانة تحت واحكي بمايك الكيبورد، أو اكتب.',
+            'no-speech': 'ما سمعت شي. اضغط 🎤 وجرّب كمان مرة.',
+            'audio-capture': 'ما في مايك شغّال.'
+          }[e.error] || 'ما زبط، اضغط 🎤 وجرّب كمان مرة.';
+        };
+        r.onend = () => {
+          $mic.classList.remove('on');
+          if (rec !== r) return;
+          rec = null;
+          if (finalTexts) understand(finalTexts);
+          else if (!/[^\s]/.test($st.textContent) || $st.textContent.startsWith('عم بسمعك')) $st.textContent = 'اضغط 🎤 واحكي';
+        };
+        try { r.start(); } catch (e) { $st.textContent = 'اضغط 🎤 واحكي'; }
+      };
+      $mic.onclick = () => { if (rec) { rec.stop(); } else listen(); };
+      listen();
+    });
+  }
+
+  function voiceConfirm(p, presetId) {
+    const st = { kind: p.kind, custId: presetId || (p.candidates[0] && p.candidates[0].id) || null, newName: null };
+    const cands = presetId ? [presetId] : p.candidates.map((x) => x.id);
+    const tied = !presetId && p.candidates.length > 1 && p.candidates[1].score >= p.candidates[0].score - 0.05;
+    const lowConfidence = !presetId && p.candidates[0] && p.candidates[0].score < 0.8;
+    if (!st.custId && p.nameGuess) st.newName = p.nameGuess;
+    openModal(`<h2>تأكيد قبل الحفظ</h2>
+      <div class="vheard small">سمعت: «${esc(p.heard)}»</div>
+      <div class="seg" id="v-kind"><button data-k="debt">دين (عليه)</button><button data-k="payment">دفعة (دفع)</button></div>
+      <div class="sectiontitle" style="margin-top:10px">الزبون</div>
+      <div id="v-warn"></div>
+      <div class="chips wrap" id="v-cands"></div>
+      <input class="search" id="v-find" type="search" placeholder="مش هاد؟ ابحث عن الزبون…" style="margin:6px 0 10px">
+      <label class="field"><span>المبلغ (${CUR})</span><input class="input money" id="v-amt" inputmode="decimal" placeholder="0" value="${p.amount ? esc(p.amount) : ''}"></label>
+      <label class="field"><span>ملاحظة (اختياري)</span><input class="input" id="v-note" value="${esc(p.note || '')}"></label>
+      <div class="vsum" id="v-sum"></div>
+      <div class="error" id="v-err"></div>
+      <div class="row2"><button class="btn" id="v-again">🎤 من جديد</button><button class="btn" id="v-save">تأكيد وحفظ</button></div>
+      <button class="btn block" data-close style="margin-top:8px">إلغاء</button>`, (m) => {
+      const $amt = m.querySelector('#v-amt'), $note = m.querySelector('#v-note'), $find = m.querySelector('#v-find');
+      let shown = cands.slice();
+      const paint = () => {
+        m.querySelectorAll('#v-kind [data-k]').forEach((b) => b.classList.toggle('on', b.dataset.k === st.kind));
+        const box = m.querySelector('#v-cands');
+        box.innerHTML = shown.map((id) => { const c = S.customers.get(id); if (!c) return '';
+          return `<button class="chip ${st.custId === id ? 'on' : ''}" data-c="${id}">${esc(c.name)}${c.nickname ? ' · ' + esc(c.nickname) : ''} <span class="num">(${fmt(balanceOf(id))})</span></button>`; }).join('')
+          + (p.nameGuess && !presetId && (!p.candidates.length || p.candidates[0].score < 0.9 || tied) ? `<button class="chip ${st.newName ? 'on' : ''}" data-new="1">+ زبون جديد: ${esc(p.nameGuess)}</button>` : '');
+        box.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => { st.custId = b.dataset.c; st.newName = null; paint(); });
+        const nb = box.querySelector('[data-new]'); if (nb) nb.onclick = () => { st.newName = p.nameGuess; st.custId = null; paint(); };
+        m.querySelector('#v-warn').innerHTML = !st.custId && !st.newName ? '<div class="warn">ما عرفت مين الزبون. اختاره أو ابحث عنه.</div>'
+          : st.newName ? '<div class="warn">ما لقيت هالاسم بالدفتر، رح ينضاف زبون جديد. تأكد إنه مش زبون موجود باسم تاني.</div>'
+          : tied ? '<div class="warn">في أكتر من زبون بنفس الاسم تقريباً. تأكد إنك مختار الصح.</div>'
+          : lowConfidence ? '<div class="warn">مش متأكد من الاسم، تأكد منه.</div>' : '';
+        const v = parseAmount($amt.value), c = st.custId && S.customers.get(st.custId);
+        const name = c ? c.name : st.newName;
+        const save = m.querySelector('#v-save');
+        save.className = 'btn ' + (st.kind === 'debt' ? 'debt' : 'pay');
+        if (v > 0 && name) {
+          const b = c ? balanceOf(c.id) : 0, nb2 = b + (st.kind === 'debt' ? v : -v);
+          const over = c && st.kind === 'debt' && nb2 > limitOf(c);
+          m.querySelector('#v-sum').innerHTML = `${st.kind === 'debt' ? 'دين' : 'دفعة'} <b>${money(v)}</b> ${st.kind === 'debt' ? 'على' : 'من'} <b>${esc(name)}</b>
+            <div class="hint" style="margin:4px 0 0">الرصيد بعدها: ${money(nb2)}${over ? ` <span class="badge">أكتر من الحد ${fmt(limitOf(c))}</span>` : ''}${c && c.status === 'blocked' && st.kind === 'debt' ? ' <span class="badge">موقوف عن الدين</span>' : ''}</div>`;
+        } else m.querySelector('#v-sum').innerHTML = '';
+      };
+      m.querySelectorAll('#v-kind [data-k]').forEach((b) => b.onclick = () => { st.kind = b.dataset.k; paint(); });
+      $amt.oninput = paint;
+      $find.oninput = () => {
+        const q = normName($find.value);
+        if (!q) { shown = cands.slice(); return paint(); }
+        shown = activeCustomers().filter((c) => normName(c.name).includes(q) || normName(c.nickname).includes(q)).slice(0, 8).map((c) => c.id);
+        paint();
+      };
+      m.querySelector('[data-close]').onclick = closeModal;
+      m.querySelector('#v-again').onclick = () => voiceModal(presetId);
+      m.querySelector('#v-save').onclick = async () => {
+        const err = (s) => { m.querySelector('#v-err').textContent = s; };
+        const v = parseAmount($amt.value);
+        if (!(v > 0)) return err('اكتب المبلغ');
+        if (v > 1000000) return err('المبلغ كبير كتير، تأكد منه');
+        let c = st.custId && S.customers.get(st.custId);
+        if (!c && !st.newName) return err('اختار الزبون');
+        if (c && st.kind === 'debt') {
+          const b = balanceOf(c.id);
+          if (c.status === 'blocked' && S.role !== 'manager') return err('الزبون موقوف، بدها موافقة المدير');
+          if (b + v > limitOf(c) && !confirm(`الرصيد رح يصير ${fmt(b + v)} ${CUR}، وهاد أكتر من حد الزبون (${fmt(limitOf(c))}). تكمّل؟`)) return;
+        }
+        if (!c) {
+          c = { id: uuid(), name: st.newName.slice(0, 120), nickname: null, phone: null, credit_limit: null, notes: null, status: 'active', created_at: nowIso(), created_by: S.device.userName };
+          await saveCustomer(c);
+        }
+        const t = newTxn(c.id, st.kind, v, $note.value.trim());
+        await saveTxn(t);
+        closeModal(); render();
+        const said = `${st.kind === 'debt' ? 'سجّلت' : 'استلمت'} ${fmt(v)} شيكل ${st.kind === 'debt' ? 'على' : 'من'} ${c.name}`;
+        toast(`انحفظ: ${said}`, 3000);
+        speak(`تمام. ${said}. رصيده صار ${fmt(balanceOf(c.id))}`);
+        if (c.phone) offerReceipt(c, t);
+      };
+      paint();
+    });
+  }
+
   // ---------- global clicks ----------
   document.addEventListener('click', (e) => {
     const row = e.target.closest('.row[data-cust]');
@@ -940,6 +1103,7 @@
       case 'settings': go('settings'); break;
       case 'sync': case 'syncnow': syncNow().then(() => { if (v.name === 'settings') renderSettings(); toast(S.sync.state === 'ok' ? 'تمت المزامنة' : S.sync.state === 'offline' ? 'ما في نت، الدفتر محفوظ على الجوال' : 'ما زبطت المزامنة، رح نجرب كمان شوي'); }); break;
       case 'newcust': customerForm(); break;
+      case 'voice': voiceModal(v.name === 'customer' && c ? c.id : null); break;
       case 'editcust': customerForm(Object.assign({}, c)); break;
       case 'adddebt': txnForm(c.id, 'debt'); break;
       case 'addpay': txnForm(c.id, 'payment'); break;
