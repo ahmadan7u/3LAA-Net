@@ -12,12 +12,62 @@
   function applyTheme() {
     const t = themePref(), dark = t === 'dark' || (t === 'auto' && darkMq.matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    const mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.content = dark ? '#0b3b37' : '#0f766e';
+    const mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.content = dark ? '#0b2f2b' : '#0a4f49';
   }
   applyTheme();
   if (darkMq.addEventListener) darkMq.addEventListener('change', applyTheme);
   const $app = document.getElementById('app');
   const $modal = document.getElementById('modal-root');
+
+  // Line icons (Lucide, ISC licence), kept inside this file so an icon can never be missing offline
+  const ICONS = {
+    book: '<path d="M15 13a3 3 0 1 0-6 0"/><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/><circle cx="12" cy="8" r="2"/>',
+    bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M22 8c0-2.3-.8-4.3-2-6"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/><path d="M4 2C2.8 3.7 2 5.7 2 8"/>',
+    store: '<path d="M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5"/><path d="M17.774 10.31a1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.451 0 1.12 1.12 0 0 0-1.548 0 2.5 2.5 0 0 1-3.452 0 1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.77-3.248l2.889-4.184A2 2 0 0 1 7 2h10a2 2 0 0 1 1.653.873l2.895 4.192a2.5 2.5 0 0 1-3.774 3.244"/><path d="M4 10.95V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8.05"/>',
+    chart: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
+    mic: '<path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/>',
+    gear: '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>',
+    back: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+    search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+    adduser: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    minus: '<path d="M5 12h14"/>',
+    cash: '<path d="M11 15h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 17"/><path d="m7 21 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/><path d="m2 16 6 6"/><circle cx="16" cy="9" r="2.9"/><circle cx="6" cy="5" r="3"/>',
+    cal: '<path d="M16 2v3"/><path d="M17 15.5v1.7l1 .625"/><path d="M21 8.936V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.935"/><path d="M3 9h9.873"/><path d="M8 2v3"/><circle cx="17" cy="17" r="5"/>',
+    chat: '<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/>',
+    file: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    bksp: '<path d="M10 5a2 2 0 0 0-1.344.519l-6.328 5.74a1 1 0 0 0 0 1.481l6.328 5.741A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/><path d="m12 9 6 6"/><path d="m18 9-6 6"/>',
+    finger: '<path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/>',
+    hour: '<path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/>',
+    cart: '<path d="m2.05 2.05 1.099-.028a1 1 0 0 1 1.008.815l2.69 14.347A1 1 0 0 0 7.83 18H18"/><path d="M4.563 5h16.435a1 1 0 0 1 .981 1.204l-1.026 6.226A2 2 0 0 1 18.962 14H6.25"/><circle cx="18" cy="20" r="2"/><circle cx="8" cy="20" r="2"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    moon: '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
+    image: '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+    sync: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+    lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    phone: '<rect x="6" y="2" width="12" height="20" rx="2" ry="2"/><path d="M12 18h.01"/>',
+    sliders: '<path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/>',
+    key: '<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/>',
+    save: '<path d="M10 18h.01"/><path d="M12 2v8"/><path d="m15 7-3 3-3-3"/><path d="M6 18h.01"/><rect x="2" y="14" width="20" height="8" rx="2"/>',
+    up: '<path d="M7 17V7h10"/><path d="M17 17 7 7"/>',
+    down: '<path d="m7 7 10 10"/><path d="M17 7v10H7"/>',
+    warn: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    star: '<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"/>',
+    thumb: '<path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88"/><path d="M7 10v12"/>',
+    unlink: '<path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13"/><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11"/><path d="M17 20v2"/><path d="M2 7h2"/><path d="M20 17h2"/><path d="M7 2v2"/>',
+    pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
+    download: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
+    late: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/><path d="M6.38 18.7 4 21"/><path d="M17.64 18.67 20 21"/>',
+    palette: '<path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/>',
+    cut: '<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
+    wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
+    calc: '<rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/><line x1="16" x2="16" y1="14" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/>',
+    auto: '<path d="M12 2v2"/><path d="M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715"/><path d="M16 12a4 4 0 0 0-4-4"/><path d="m19 5-1.256 1.256"/><path d="M20 12h2"/>',
+    flag: '<path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/>'
+  };
+  const ic = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 
   // ---------- helpers ----------
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -138,6 +188,7 @@
   const S = {
     shop: null,          // {id, name, key, settings}
     device: null,        // {id, userName}
+    bio: null,           // fingerprint unlock on this phone: {id, role, pin}
     customers: new Map(),
     txns: new Map(),
     dirty: { customers: new Set(), txns: new Set(), settings: false },
@@ -161,6 +212,7 @@
     S.shop = (await DB.get('shop')) || null;
     S.device = (await DB.get('device')) || null;
     S.lastPull = (await DB.get('lastPull')) || null;
+    S.bio = (await DB.get('bio')) || null;
     const d = (await DB.get('dirty')) || {};
     S.dirty.customers = new Set(d.customers || []);
     S.dirty.txns = new Set(d.txns || []);
@@ -299,7 +351,7 @@
     const recent = list.filter((t) => daysSince(t.occurred_at) <= 90);
     const sum = (k) => recent.filter((t) => t.kind === k).reduce((s, t) => s + cents(t.amount), 0);
     if (sum('payment') < sum('debt') * 0.5) { score -= 20; why.push('بيدفع أقل من نص اللي بياخده'); }
-    return score >= 75 ? { cls: 'good', label: '⭐ دفّيع ممتاز', why: why.join('، ') } : score >= 45 ? { cls: 'mid', label: '👍 دفعه مقبول', why: why.join('، ') } : { cls: 'bad', label: '⚠️ انتبه قبل ما تديّنه', why: why.join('، ') };
+    return score >= 75 ? { cls: 'good', label: `${ic('star')} دفّيع ممتاز`, why: why.join('، ') } : score >= 45 ? { cls: 'mid', label: `${ic('thumb')} دفعه مقبول`, why: why.join('، ') } : { cls: 'bad', label: `${ic('warn')} انتبه قبل ما تديّنه`, why: why.join('، ') };
   }
   // The cash drawer for one day. Debt payments are counted by themselves.
   function cashDay(day) {
@@ -434,7 +486,7 @@
 
   // ---------- views ----------
   let currentView = null;
-  function go(view, params) { currentView = Object.assign({ name: view }, params || {}); history.pushState(currentView, ''); render(); }
+  function go(view, params) { currentView = Object.assign({ name: view }, params || {}); history.pushState(currentView, ''); render(); window.scrollTo(0, 0); }
   window.addEventListener('popstate', (e) => {
     if ($modal.firstChild) { closeModal(); history.pushState(currentView, ''); return; }
     currentView = e.state || { name: 'home' }; render();
@@ -458,10 +510,10 @@
     const dotCls = st === 'ok' || st === 'busy' ? '' : st === 'error' ? 'err' : 'off';
     const label = st === 'busy' ? 'مزامنة…' : st === 'offline' ? 'بدون نت' : st === 'error' ? 'خطأ بالمزامنة' : pending ? 'بانتظار الرفع' : 'محفوظ';
     return `<header class="topbar">
-      ${back ? '<button class="iconbtn" data-act="back">→</button>' : ''}
+      ${back ? `<button class="iconbtn" data-act="back" aria-label="رجوع">${ic('back')}</button>` : ''}
       <h1>${esc(title)}</h1>
       <span class="sync" id="syncbadge" data-act="sync"><span class="dot ${dotCls}"></span>${label}${pending ? ` (${pending})` : ''}</span>
-      ${back ? '' : '<button class="iconbtn" data-act="settings" aria-label="الإعدادات">⚙</button>'}
+      ${back ? '' : `<button class="iconbtn" data-act="settings" aria-label="الإعدادات">${ic('gear')}</button>`}
     </header>`;
   }
   function paintSync() {
@@ -472,17 +524,17 @@
 
   function navbar(on) {
     const due = collectList().now.length;
-    const b = (act, icon, label, n) => `<button data-act="${act}" class="${on === act ? 'on' : ''}"><span class="ni">${icon}${n ? `<i>${n}</i>` : ''}</span>${label}</button>`;
-    return `<nav class="nav">${b('home', '📒', 'الدفتر')}${b('collect', '🔔', 'المطالبة', due)}
-      <button class="navmic" data-act="voice" aria-label="المساعد الصوتي">🎤</button>
-      ${b('shop', '🏪', 'المحل')}${b('reports', '📊', 'تقارير')}</nav>`;
+    const b = (act, icon, label, n) => `<button data-act="${act}" class="${on === act ? 'on' : ''}"><span class="ni">${ic(icon)}${n ? `<i>${n}</i>` : ''}</span>${label}</button>`;
+    return `<nav class="nav">${b('home', 'book', 'الدفتر')}${b('collect', 'bell', 'المطالبة', due)}
+      <button class="navmic" data-act="voice" aria-label="المساعد الصوتي">${ic('mic')}</button>
+      ${b('shop', 'store', 'المحل')}${b('reports', 'chart', 'تقارير')}</nav>`;
   }
 
   // --- first run: create a shop or link this phone to one
   function renderSetup(tab) {
     const join = parseJoinHash();
     tab = tab || (join ? 'join' : 'new');
-    $app.innerHTML = `<header class="topbar"><h1>دفتر نونو ماركت</h1></header>
+    $app.innerHTML = `<section class="hero first"><div class="in"><img src="icons/icon-192.png" alt="" width="64" height="64"><div class="value">دفتر نونو ماركت</div><div class="label">ديون المحل بجيبتك، حتى بدون نت</div></div></section>
     <main>
       <div class="tabs"><button data-tab="new" class="${tab === 'new' ? 'on' : ''}">محل جديد</button>
         <button data-tab="join" class="${tab === 'join' ? 'on' : ''}">ربط جوال بمحل موجود</button></div>
@@ -559,26 +611,98 @@
     return m ? { key: m[1].toLowerCase() } : null;
   }
 
+  // --- fingerprint unlock (WebAuthn, the phone's own sensor)
+  // It replaces typing the PIN on this phone only. The phone checks the finger and answers yes or no: the
+  // fingerprint itself never reaches the app. It is tied to the PIN it was turned on with, so changing or
+  // removing that PIN stops it until the new PIN is typed once.
+  let bioOk = false, bioAsked = false, bioCtl = null;
+  const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+  const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const pinOf = (role) => settings()[role === 'manager' ? 'managerPin' : 'employeePin'] || null;
+  const bioUsable = () => !!(S.bio && window.PublicKeyCredential && S.bio.pin && S.bio.pin === pinOf(S.bio.role));
+  function bioCheck() {
+    const P = window.PublicKeyCredential;
+    if (!P || !P.isUserVerifyingPlatformAuthenticatorAvailable) return;
+    P.isUserVerifyingPlatformAuthenticatorAvailable().then((ok) => { bioOk = ok; }).catch(() => {});
+  }
+  async function bioEnable() {
+    const role = S.role, pin = pinOf(role);
+    if (!pin) { toast('حط رمز أول من الإعدادات'); return false; }
+    try {
+      const cred = await navigator.credentials.create({ publicKey: {
+        challenge: crypto.getRandomValues(new Uint8Array(32)),
+        rp: { name: 'دفتر نونو ماركت' },
+        user: { id: crypto.getRandomValues(new Uint8Array(16)), name: S.device.userName, displayName: S.device.userName },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' },
+        timeout: 60000, attestation: 'none'
+      } });
+      if (S.role !== role) return false;
+      S.bio = { id: b64(cred.rawId), role, pin };
+      await DB.set('bio', S.bio);
+      toast('تمام، المرة الجاية افتح ببصمتك');
+      return true;
+    } catch (e) {
+      console.warn('fingerprint setup failed', e);
+      toast(e.name === 'NotAllowedError' ? 'ما تفعّلت البصمة، جرّب كمان مرة' : 'الجوال ما قبل البصمة هون، ضل على الرمز', 4000);
+      return false;
+    }
+  }
+  async function bioDisable() { S.bio = null; await DB.set('bio', null); toast('توقف الفتح بالبصمة'); }
+  // The PIN was just proven (typed, or changed by the manager), so the fingerprint may follow it.
+  async function bioRebind() {
+    if (!S.bio || S.bio.role !== S.role || S.bio.pin === pinOf(S.role)) return;
+    S.bio.pin = pinOf(S.role); await DB.set('bio', S.bio);
+  }
+  async function bioUnlock(auto) {
+    if (bioCtl) bioCtl.abort();
+    const ctl = bioCtl = new AbortController(), bio = S.bio;
+    const err = (s) => { const el = document.getElementById('pin-err'); if (el) el.textContent = s; };
+    err('');
+    try {
+      const a = await navigator.credentials.get({ signal: ctl.signal, publicKey: {
+        challenge: crypto.getRandomValues(new Uint8Array(32)),
+        allowCredentials: [{ type: 'public-key', id: unb64(bio.id), transports: ['internal'] }],
+        userVerification: 'required', timeout: 60000
+      } });
+      const verified = new Uint8Array(a.response.authenticatorData)[32] & 4; // the phone says it checked the person
+      if (S.role || S.bio !== bio) return;
+      if (!verified || !bioUsable()) return err('ما زبطت البصمة، اكتب الرمز');
+      unlocked(bio.role);
+    } catch (e) {
+      if (e.name === 'AbortError' || S.role || auto) return; // cancelled the automatic prompt: the PIN pad is right there
+      err('ما زبطت البصمة. جرّب كمان مرة أو اكتب الرمز');
+    } finally { if (bioCtl === ctl) bioCtl = null; }
+  }
+
   // --- PIN lock
+  function unlocked(role) {
+    S.role = role;
+    if (bioCtl) bioCtl.abort();
+    currentView = currentView || { name: 'home' }; history.replaceState(currentView, ''); render(); whatsNew();
+  }
   function renderLock() {
     let entered = '';
     const st = settings();
-    $app.innerHTML = `<div class="pinwrap">
-      <h2>${esc(S.shop.name)}</h2><div class="hint">${esc(S.device.userName)}، أدخل رمزك</div>
-      <div class="pindots" id="dots"></div><div class="error" id="pin-err"></div>
+    $app.innerHTML = `<div class="lock"><div class="pinwrap">
+      <img src="icons/icon-192.png" alt="" width="68" height="68">
+      <h2>${esc(S.shop.name)}</h2><div class="who">أهلاً ${esc(S.device.userName)}، اكتب رمزك${bioUsable() ? ' أو افتح ببصمتك' : ''}</div>
+      <div class="pindots" id="dots"></div><div class="error" id="pin-err" role="alert"></div>
       <div class="pinpad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-n="${n}">${n}</button>`).join('')}
-        <button data-n="del">⌫</button><button data-n="0">0</button><button data-n="ok">✓</button></div></div>`;
+        <button class="k" data-n="del" aria-label="مسح">${ic('bksp')}</button><button data-n="0">0</button><button class="k" data-n="ok" aria-label="دخول">${ic('check')}</button></div>
+      ${bioUsable() ? `<button class="biobtn" id="bio-go">${ic('finger')} افتح بالبصمة</button>` : ''}</div></div>`;
     const dots = () => { document.getElementById('dots').innerHTML = Array.from({ length: Math.max(4, entered.length) }, (_, i) => `<span class="${i < entered.length ? 'f' : ''}"></span>`).join(''); };
     dots();
     // silent=true while typing: unlock as soon as the digits match, without complaining about a partial PIN
     const tryPin = async (silent) => {
       const attempt = entered;
       const h = await sha256('nono:' + attempt);
-      if (attempt !== entered) return;
-      if (!st.managerPin || h === st.managerPin) S.role = 'manager';
-      else if (st.employeePin && h === st.employeePin) S.role = 'employee';
+      if (attempt !== entered || S.role) return;
+      let role = null;
+      if (!st.managerPin || h === st.managerPin) role = 'manager';
+      else if (st.employeePin && h === st.employeePin) role = 'employee';
       else { if (!silent || entered.length >= 6) { document.getElementById('pin-err').textContent = 'الرمز غلط'; entered = ''; dots(); } return; }
-      currentView = currentView || { name: 'home' }; history.replaceState(currentView, ''); render(); whatsNew();
+      unlocked(role); bioRebind();
     };
     $app.querySelectorAll('[data-n]').forEach((b) => b.onclick = () => {
       const n = b.dataset.n;
@@ -589,6 +713,9 @@
       dots();
       if (entered.length >= 4) tryPin(true);
     });
+    const bb = document.getElementById('bio-go'); if (bb) bb.onclick = () => bioUnlock(false);
+    // Ask for the finger straight away when the app opens, once.
+    if (bioUsable() && !bioAsked && !document.hidden) { bioAsked = true; bioUnlock(true); }
   }
 
   // --- home: totals, search, customer list
@@ -608,23 +735,22 @@
       if (t.kind === 'payment') todayPay += cents(t.amount);
     }
     $app.innerHTML = `${topbar(S.shop.name)}
+    <section class="hero"><div class="in">
+      <div class="label">إلك على الناس · ${debtors} زبون</div><div class="value">${money(fromCents(marketDebt))}</div>
+      <div class="split"><div><span>دين جديد اليوم</span><b class="up">${money(fromCents(todayDebt))}</b></div><div><span>تحصيل اليوم</span><b class="dn">${money(fromCents(todayPay))}</b></div>
+        ${creditTotal ? `<div><span>دافعين مقدّم</span><b>${money(fromCents(creditTotal))}</b></div>` : ''}</div>
+    </div></section>
     <main>
-      <div class="stats">
-        <div class="stat big"><div class="label">مجموع الديون على الناس (${debtors} زبون)</div><div class="value">${money(fromCents(marketDebt))}</div></div>
-        <div class="stat"><div class="label">دين جديد اليوم</div><div class="value owe">${money(fromCents(todayDebt))}</div></div>
-        <div class="stat"><div class="label">تحصيل اليوم</div><div class="value credit">${money(fromCents(todayPay))}</div></div>
-        ${creditTotal ? `<div class="stat big" style="background:var(--card);color:inherit"><div class="label" style="color:var(--muted)">رصيد للزبائن عندك (دافعين مقدّم)</div><div class="value credit" style="font-size:22px">${money(fromCents(creditTotal))}</div></div>` : ''}
-      </div>
       ${homeAlerts()}
-      <input class="search" id="q" type="search" placeholder="ابحث باسم الزبون أو رقم الجوال…" value="${esc(homeSearch)}">
+      <div class="findrow"><label class="find">${ic('search')}<input class="search" id="q" type="search" placeholder="ابحث باسم أو رقم الجوال" value="${esc(homeSearch)}"></label>
+        <button class="btn primary addc" data-act="newcust">${ic('adduser')} زبون</button></div>
       <div class="chips">
         ${[['owe', 'عليهم دين'], ['all', 'الكل'], ['over', 'فوق الحد'], ['late', 'متأخرين'], ['credit', 'إلهم رصيد'], ['archived', 'مؤرشف']]
           .map(([k, l]) => `<button class="chip ${homeFilter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}
       </div>
       <div class="list" id="clist"></div>
-      <div style="height:150px"></div>
-    </main>
-    <button class="fab up" data-act="newcust">+ زبون</button>${navbar('home')}`;
+      <div style="height:110px"></div>
+    </main>${navbar('home')}`;
     const q = document.getElementById('q');
     q.oninput = () => { homeSearch = q.value; paintList(); };
     $app.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => { homeFilter = b.dataset.f; renderHome(); });
@@ -646,7 +772,7 @@
     rows.sort((a, b) => (q ? normName(a.name).localeCompare(normName(b.name), 'ar') : (d.bal.get(b.id) || 0) - (d.bal.get(a.id) || 0)));
     const el = document.getElementById('clist');
     if (!rows.length) {
-      el.innerHTML = `<div class="empty">${S.customers.size ? 'ما في زبائن هون' : 'لسا ما في زبائن. اضغط "+ زبون" لتضيف أول زبون.'}</div>`;
+      el.innerHTML = `<div class="empty">${S.customers.size ? 'ما في زبائن هون' : 'لسا ما في زبائن. اضغط زر "زبون" فوق لتضيف أول زبون.'}</div>`;
       return;
     }
     el.innerHTML = rows.slice(0, 300).map((c) => {
@@ -673,42 +799,42 @@
     const pct = lim > 0 ? Math.min(100, Math.max(0, (b / lim) * 100)) : 0;
     const isMgr = S.role === 'manager';
     $app.innerHTML = `${topbar(c.name, true)}
-    <main>
-      <div class="card balance">
+    <section class="hero cust"><div class="in">
         <div class="label">${b < 0 ? 'إله رصيد عندك' : 'الرصيد عليه'}</div>
-        <div class="value ${b > 0 ? 'owe' : b < 0 ? 'credit' : 'zero'}">${money(Math.abs(b))}</div>
-        <div class="hint" style="margin:0">الحد: ${money(lim)}${c.phone ? ` · <span class="num">${esc(c.phone)}</span>` : ' · بدون رقم'}${c.status === 'blocked' ? ' · <b class="owe">موقوف عن الدين</b>' : ''}</div>
+        <div class="value">${money(Math.abs(b))}</div>
         <div class="limitbar"><div class="${b > lim ? 'over' : ''}" style="width:${pct}%"></div></div>
-        ${trustHtml(id)}
-      </div>
+        <div class="sub">الحد: ${money(lim)}${c.phone ? ` · <span class="num">${esc(c.phone)}</span>` : ' · بدون رقم'}${c.status === 'blocked' ? ' · <b class="up">موقوف عن الدين</b>' : ''}</div>
+    </div></section>
+    <main>
+      ${trustHtml(id)}
       ${promiseCard(c)}
       <div class="actions">
-        <button class="btn debt" data-act="adddebt">+ دين</button>
-        <button class="btn pay" data-act="addpay">دفعة</button>
+        <button class="btn debt" data-act="adddebt">${ic('plus')} دين</button>
+        <button class="btn pay" data-act="addpay">${ic('cash')} دفعة</button>
       </div>
-      <div class="actions four">
-        <button class="btn" data-act="payall" ${b > 0 ? '' : 'disabled'}>سدّد الكل</button>
-        <button class="btn" data-act="promise" ${b > 0 ? '' : 'disabled'}>موعد دفع</button>
-        <button class="btn" data-act="remind">تذكير واتس</button>
-        <button class="btn" data-act="statement">كشف حساب</button>
+      <div class="tiles">
+        <button class="btn" data-act="payall" ${b > 0 ? '' : 'disabled'}>${ic('check')}سدّد الكل</button>
+        <button class="btn" data-act="promise" ${b > 0 ? '' : 'disabled'}>${ic('cal')}موعد دفع</button>
+        <button class="btn" data-act="remind">${ic('chat')}تذكير</button>
+        <button class="btn" data-act="statement">${ic('file')}كشف حساب</button>
       </div>
       ${c.notes ? `<div class="card hint" style="margin:0 0 12px">${esc(c.notes)}</div>` : ''}
       <div class="sectiontitle">الحركات (${list.filter((t) => !t.voided).length})</div>
       <div class="list">${list.length ? list.slice().reverse().map((t) => `
-        <div class="txn ${t.voided ? 'voided' : ''}" data-txn="${t.id}">
+        <div class="txn ${t.voided ? 'voided' : ''}" data-txn="${t.id}"><span class="tic ${KIND[t.kind].sign > 0 ? 'd' : 'p'}">${ic(KIND[t.kind].sign > 0 ? 'up' : 'down')}</span>
           <div class="main"><div class="kind">${KIND[t.kind].label}${t.voided ? ' <span class="badge">ملغاة</span>' : ''}</div>
             <div class="meta">${fmtDate(t.occurred_at)}${t.recorded_by ? ' · ' + esc(t.recorded_by) : ''}${t.note ? ' · ' + esc(t.note) : ''}</div></div>
           <div><div class="amt ${KIND[t.kind].sign > 0 ? 'owe' : 'credit'}">${money(t.amount, KIND[t.kind].sign > 0 ? '+' : '−')}</div>
             <div class="run">الرصيد ${money(fromCents(runMap.get(t.id)))}</div></div>
         </div>`).join('') : '<div class="empty">ما في حركات لسا</div>'}</div>
       <div class="actions" style="margin-top:14px">
-        <button class="btn" data-act="opening">رصيد افتتاحي</button>
-        ${isMgr ? '<button class="btn" data-act="editcust">تعديل الزبون</button>' : ''}
+        <button class="btn" data-act="opening">${ic('flag')} رصيد افتتاحي</button>
+        ${isMgr ? `<button class="btn" data-act="editcust">${ic('pencil')} تعديل الزبون</button>` : ''}
       </div>
-      ${isMgr ? '<button class="btn block" data-act="adjust" style="margin-bottom:12px">خصم / شطب دين</button>' : ''}
+      ${isMgr ? `<button class="btn block" data-act="adjust" style="margin-bottom:12px">${ic('cut')} خصم / شطب دين</button>` : ''}
       <div style="height:70px"></div>
     </main>
-    <button class="fab mic" data-act="voice" aria-label="المساعد الصوتي">🎤</button>`;
+    <button class="fab mic" data-act="voice" aria-label="المساعد الصوتي">${ic('mic')}</button>`;
     $app.querySelectorAll('[data-txn]').forEach((el) => el.onclick = () => txnDetails(S.txns.get(el.dataset.txn)));
   }
 
@@ -871,7 +997,7 @@
     const text = statementText(c);
     openModal(`<h2>كشف حساب</h2><div class="card" style="white-space:pre-line;font-size:14px;line-height:1.7">${esc(text)}</div>
       <div class="row2"><button class="btn" data-close>إغلاق</button><button class="btn" id="st-copy">نسخ</button><button class="btn pay" id="st-wa">واتساب</button></div>
-      <button class="btn primary block" id="st-img" style="margin-top:10px">🖼 شارك الكشف كصورة مرتبة</button>`, (m) => {
+      <button class="btn primary block" id="st-img" style="margin-top:10px">${ic('image')} شارك الكشف كصورة مرتبة</button>`, (m) => {
       m.querySelector('[data-close]').onclick = closeModal;
       m.querySelector('#st-copy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(text); toast('انتسخ'); };
       m.querySelector('#st-img').onclick = () => shareStatementImage(c);
@@ -974,7 +1100,7 @@
     $app.innerHTML = `${topbar('التقارير')}<main>
       <div class="tabs">${[['debtors', 'المديونين'], ['aging', 'أعمار الديون'], ['daily', 'يومي'], ['monthly', 'شهري']].map(([k, l]) => `<button data-rt="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${body}
-      <button class="btn block" data-act="csv" style="margin-top:12px">تصدير Excel (CSV)</button><div style="height:90px"></div></main>${navbar('reports')}`;
+      <button class="btn block" data-act="csv" style="margin-top:12px">${ic('download')} تصدير Excel (CSV)</button><div style="height:90px"></div></main>${navbar('reports')}`;
     $app.querySelectorAll('[data-rt]').forEach((b) => b.onclick = () => { currentView.tab = b.dataset.rt; history.replaceState(currentView, ''); renderReports(b.dataset.rt); });
     const rd = document.getElementById('r-day'); if (rd) rd.onchange = () => { reportDay = rd.value; renderReports('daily'); };
     $app.querySelectorAll('tr[data-cust], .txn[data-cust]').forEach((el) => el.onclick = () => go('customer', { id: el.dataset.cust }));
@@ -1002,18 +1128,26 @@
         <div class="kv"><span>آخر مزامنة</span><span class="num">${S.sync.at ? fmtDate(S.sync.at) : (S.lastPull ? fmtDate(S.lastPull) : '—')}</span></div>
         <div class="kv"><span>حركات بانتظار الرفع</span><span>${pendingCount()}</span></div>
         <div class="kv"><span>عدد الزبائن / الحركات</span><span>${S.customers.size} / ${S.txns.size}</span></div>
-        <button class="btn block" data-act="syncnow" style="margin-top:10px">مزامنة هلأ</button>
+        <button class="btn block" data-act="syncnow" style="margin-top:10px">${ic('sync')} مزامنة هلأ</button>
       </div>
-      <div class="sectiontitle">شكل التطبيق (على هاد الجوال)</div>
-      <div class="card"><div class="seg" id="theme">${[['light', '☀️ فاتح'], ['dark', '🌙 ليلي'], ['auto', 'حسب الجوال']].map(([k, l]) => `<button data-th="${k}" class="${themePref() === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="sectiontitle">${ic('lock')} الدخول والقفل (على هاد الجوال)</div>
+      <div class="card">
+        ${bioOk || S.bio ? `<div class="setrow"><span class="tic p">${ic('finger')}</span><div class="main"><b>الفتح بالبصمة</b><div class="sub">${bioUsable() ? `مفعّل، بيفتح كـ${S.bio.role === 'manager' ? 'مدير' : 'موظف'}` : 'بدل ما تكتب الرمز كل مرة'}</div></div>
+          <button class="switch ${bioUsable() ? 'on' : ''}" id="bio-sw" role="switch" aria-checked="${bioUsable()}" aria-label="الفتح بالبصمة"><i></i></button></div>
+        <div class="hint" style="margin:10px 0 12px">أي بصمة مسجّلة على هاد الجوال، أو رمز قفل الجوال نفسه، بتفتح الدفتر. فعّلها بس على جوال ما حدا غيرك بيفتحه. ورمزك بيضل شغّال.</div>`
+        : '<div class="hint" style="margin:0 0 12px">الفتح بالبصمة مش متاح هون. افتح الدفتر من Chrome أو من أيقونته على الشاشة الرئيسية، وتأكد إنه في بصمة وقفل شاشة على الجوال.</div>'}
+        <button class="btn block" data-act="lock">${ic('lock')} قفل الدفتر هلأ</button>
+      </div>
+      <div class="sectiontitle">${ic('palette')} شكل التطبيق (على هاد الجوال)</div>
+      <div class="card"><div class="seg" id="theme">${[['light', 'فاتح', 'sun'], ['dark', 'ليلي', 'moon'], ['auto', 'تلقائي', 'auto']].map(([k, l, i]) => `<button data-th="${k}" class="${themePref() === k ? 'on' : ''}">${ic(i)} ${l}</button>`).join('')}</div></div>
       ${isMgr ? `
-      <div class="sectiontitle">ربط جوال تاني</div>
+      <div class="sectiontitle">${ic('phone')} ربط جوال تاني</div>
       <div class="card">
         <div class="hint" style="margin:0 0 8px">ابعت هاد الرابط للجوال التاني وافتحه هناك. أي حدا معه الرابط بيقدر يفتح الدفتر، فلا تبعته لحدا غريب.</div>
         <div class="code">${esc(link)}</div>
         <div class="row2" style="margin-top:10px"><button class="btn" id="l-copy">نسخ</button><button class="btn pay" id="l-wa">بعت على واتساب</button></div>
       </div>
-      <div class="sectiontitle">إعدادات الدفتر</div>
+      <div class="sectiontitle">${ic('sliders')} إعدادات الدفتر</div>
       <div class="card">
         <label class="field"><span>اسم المحل</span><input class="input" id="st-name" value="${esc(S.shop.name)}"></label>
         <label class="field"><span>حد الدين الافتراضي (${CUR})</span><input class="input" id="st-limit" inputmode="decimal" dir="ltr" value="${esc(st.defaultLimit)}"></label>
@@ -1022,24 +1156,25 @@
         <div class="hint">{الاسم} و{المحل} و{الرصيد} بيتبدّلوا لحالهم.</div>
         <button class="btn primary block" id="st-save">حفظ</button>
       </div>
-      <div class="sectiontitle">الرموز</div>
+      <div class="sectiontitle">${ic('key')} الرموز</div>
       <div class="card">
         <label class="field"><span>رمز مدير جديد</span><input class="input" id="pin-m" inputmode="numeric" type="password" maxlength="6"></label>
         <label class="field"><span>رمز الموظف (بيسجل دين ودفعات بس، ما بيلغي ولا بيعدّل)</span><input class="input" id="pin-e" inputmode="numeric" type="password" maxlength="6" placeholder="${st.employeePin ? 'موجود، اكتب جديد لتغييره' : 'غير موجود'}"></label>
         <div class="error" id="pin-err"></div>
         <div class="row2"><button class="btn primary" id="pin-save">حفظ الرموز</button>${st.employeePin ? '<button class="btn danger" id="pin-rm">شيل رمز الموظف</button>' : ''}</div>
       </div>
-      <div class="sectiontitle">نسخة احتياطية</div>
+      <div class="sectiontitle">${ic('save')} نسخة احتياطية</div>
       <div class="card">
         <div class="hint" style="margin:0 0 10px">الدفتر بينحفظ أونلاين لحاله كل ما يكون في نت. هون بتقدر تنزّل نسخة على الجوال كمان.</div>
         <div class="row2"><button class="btn" id="b-export">تنزيل نسخة</button><button class="btn" id="b-import">استرجاع من ملف</button></div>
         <input type="file" id="b-file" accept=".json,application/json" hidden>
       </div>` : ''}
-      <button class="btn block" data-act="lock" style="margin-top:12px">قفل التطبيق</button>
-      ${isMgr ? '<button class="btn danger block" id="unlink" style="margin-top:10px">فصل هاد الجوال عن الدفتر</button>' : ''}
-      <div class="hint" style="text-align:center;margin-top:16px">دفتر نونو ماركت · نسخة 2</div>
+      ${isMgr ? `<button class="btn danger block" id="unlink" style="margin-top:20px">${ic('unlink')} فصل هاد الجوال عن الدفتر</button>` : ''}
+      <div class="hint" style="text-align:center;margin-top:16px">دفتر نونو ماركت · نسخة 3</div>
     </main>`;
     $app.querySelectorAll('[data-th]').forEach((b) => b.onclick = () => { try { localStorage.setItem('nono-theme', b.dataset.th); } catch (e) { /* private mode */ } applyTheme(); renderSettings(); });
+    const sw = document.getElementById('bio-sw');
+    if (sw) sw.onclick = async () => { if (bioUsable()) await bioDisable(); else await bioEnable(); if (currentView.name === 'settings') renderSettings(); };
     if (!isMgr) return;
     document.getElementById('l-copy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(link); toast('انتسخ الرابط'); };
     document.getElementById('l-wa').onclick = () => openWhatsApp('', `رابط دفتر ${S.shop.name}:\n${link}`);
@@ -1063,7 +1198,7 @@
       if (pe) { patch.employeePin = await sha256('nono:' + pe); }
       if ((patch.employeePin && patch.employeePin === settings().managerPin) || (patch.managerPin && patch.managerPin === settings().employeePin)) return (err.textContent = 'لازم الرمزين يكونوا مختلفين');
       if (!pm && !pe) return (err.textContent = 'اكتب رمز');
-      await saveSettings(patch); toast('انحفظت الرموز'); renderSettings();
+      await saveSettings(patch); await bioRebind(); toast('انحفظت الرموز'); renderSettings();
     };
     const rm = document.getElementById('pin-rm'); if (rm) rm.onclick = async () => { await saveSettings({ employeePin: null }); toast('انشال رمز الموظف'); renderSettings(); };
     document.getElementById('b-export').onclick = () => {
@@ -1098,7 +1233,7 @@
   function showLinkHelp() {
     openModal(`<h2>المحل جاهز</h2>
       <p>الدفتر بينحفظ على الجوال وبيتزامن لحاله مع النت.</p>
-      <p>لتضيف جوال تاني: من ⚙ الإعدادات، ابعت "رابط الربط" للجوال التاني.</p>
+      <p>لتضيف جوال تاني: من الإعدادات، ابعت "رابط الربط" للجوال التاني.</p>
       <p>لتنزّل التطبيق على الشاشة الرئيسية: من قائمة المتصفح اختار "إضافة إلى الشاشة الرئيسية" أو "تثبيت التطبيق".</p>
       <button class="btn primary block" data-close>تمام</button>`, (m) => { m.querySelector('[data-close]').onclick = closeModal; });
   }
@@ -1129,7 +1264,7 @@
       <div class="hint" style="margin:0 0 6px">${preset
         ? `للزبون <b>${esc(preset.name)}</b>. احكي مثلاً: "عشرين شيكل خبز" أو "دفع خمسين"`
         : 'احكي اسم الزبون والمبلغ، مثلاً:<br>"سجّل على أبو أحمد عشرين شيكل خبز"<br>"محمد سالم دفع خمسين"<br>"قديش على أبو أحمد؟" · "ناقص حليب وسكر"'}</div>
-      ${SR ? '<button class="micbtn" id="v-mic" aria-label="احكي">🎤</button>' : '<div class="warn">المتصفح هاد ما بيدعم التعرّف على الصوت. اضغط على الخانة تحت واستعمل زر المايك 🎤 بكيبورد الجوال.</div>'}
+      ${SR ? '<button class="micbtn" id="v-mic" aria-label="احكي">' + ic('mic') + '</button>' : '<div class="warn">المتصفح هاد ما بيدعم التعرّف على الصوت. اضغط على الخانة تحت واستعمل زر المايك بكيبورد الجوال.</div>'}
       <div class="vstatus" id="v-status"></div>
       <div class="vheard" id="v-heard"></div>
       <div class="vtype"><input class="input" id="v-text" placeholder="أو اكتب الجملة هون"><button class="btn primary" id="v-go">تمام</button></div>
@@ -1167,18 +1302,18 @@
             'not-allowed': 'لازم تسمح للتطبيق يستعمل المايك (من إعدادات المتصفح).',
             'service-not-allowed': 'لازم تسمح للتطبيق يستعمل المايك (من إعدادات المتصفح).',
             network: 'التعرّف على الصوت بدّه نت. بدون نت: اضغط الخانة تحت واحكي بمايك الكيبورد، أو اكتب.',
-            'no-speech': 'ما سمعت شي. اضغط 🎤 وجرّب كمان مرة.',
+            'no-speech': 'ما سمعت شي. اضغط المايك وجرّب كمان مرة.',
             'audio-capture': 'ما في مايك شغّال.'
-          }[e.error] || 'ما زبط، اضغط 🎤 وجرّب كمان مرة.';
+          }[e.error] || 'ما زبط، اضغط المايك وجرّب كمان مرة.';
         };
         r.onend = () => {
           $mic.classList.remove('on');
           if (rec !== r) return;
           rec = null;
           if (finalTexts) understand(finalTexts);
-          else if (!/[^\s]/.test($st.textContent) || $st.textContent.startsWith('عم بسمعك')) $st.textContent = 'اضغط 🎤 واحكي';
+          else if (!/[^\s]/.test($st.textContent) || $st.textContent.startsWith('عم بسمعك')) $st.textContent = 'اضغط المايك واحكي';
         };
-        try { r.start(); } catch (e) { $st.textContent = 'اضغط 🎤 واحكي'; }
+        try { r.start(); } catch (e) { $st.textContent = 'اضغط المايك واحكي'; }
       };
       $mic.onclick = () => { if (rec) { rec.stop(); } else listen(); };
       listen();
@@ -1202,7 +1337,7 @@
       <label class="field"><span>ملاحظة (اختياري)</span><input class="input" id="v-note" value="${esc(p.note || '')}"></label>
       <div class="vsum" id="v-sum"></div>
       <div class="error" id="v-err"></div>
-      <div class="row2"><button class="btn" id="v-again">🎤 من جديد</button><button class="btn" id="v-save">تأكيد وحفظ</button></div>
+      <div class="row2"><button class="btn" id="v-again">${ic('mic')} من جديد</button><button class="btn" id="v-save">تأكيد وحفظ</button></div>
       <button class="btn block" data-close style="margin-top:8px">إلغاء</button>`, (m) => {
       const $amt = m.querySelector('#v-amt'), $note = m.querySelector('#v-note'), $find = m.querySelector('#v-find');
       let shown = cands.slice();
@@ -1276,11 +1411,11 @@
   }
   function homeAlerts() {
     const due = collectList().now, exp = extrasOf('expiry').filter((x) => dayDiff(x.data.date) <= 7), needs = extrasOf('need').filter((x) => !x.data.done);
-    const box = (act, tab, icon, big, small) => `<button class="alert" data-act="${act}" data-tab="${tab}"><span>${icon}</span><b>${big}</b><small>${small}</small></button>`;
+    const box = (act, tab, icon, big, small) => `<button class="alert ${icon}" data-act="${act}" data-tab="${tab}"><span>${ic(icon)}</span><b>${big}</b><small>${small}</small></button>`;
     const out = [];
-    if (due.length) out.push(box('collect', '', '🔔', `${due.length} للمطالبة`, `${fmt(due.reduce((s, r) => s + r.b, 0))} ${CUR}`));
-    if (exp.length) out.push(box('shop', 'expiry', '⏳', `${exp.length} قرب يخلص`, 'تاريخ الصلاحية'));
-    if (needs.length) out.push(box('shop', 'needs', '🛒', `${needs.length} نواقص`, 'لازم تنجاب'));
+    if (due.length) out.push(box('collect', '', 'bell', `${due.length} للمطالبة`, `${fmt(due.reduce((s, r) => s + r.b, 0))} ${CUR}`));
+    if (exp.length) out.push(box('shop', 'expiry', 'hour', `${exp.length} قرب يخلص`, 'تاريخ الصلاحية'));
+    if (needs.length) out.push(box('shop', 'needs', 'cart', `${needs.length} نواقص`, 'لازم تنجاب'));
     return out.length ? `<div class="alerts">${out.join('')}</div>` : '';
   }
   // Undo right after saving. Same rule as voiding: managers only, and the entry stays crossed out in the log.
@@ -1304,7 +1439,7 @@
     const strip = () => { if (text && noteEl.value.includes(text)) noteEl.value = noteEl.value.replace(text, '').replace(/^[،\s]+|[،\s]+$/g, ''); };
     const paint = () => {
       box.innerHTML = items.map((x) => `<button type="button" class="chip ${cart.has(x.id) ? 'on' : ''}" data-i="${x.id}">${esc(x.data.name)} <span class="num">${fmt(x.data.price)}</span>${cart.has(x.id) ? ` ×${cart.get(x.id)}` : ''}</button>`).join('')
-        + (cart.size ? '<button type="button" class="chip" data-clear>✕ مسح</button>' : '')
+        + (cart.size ? '<button type="button" class="chip" data-clear>مسح</button>' : '')
         + (items.length ? '' : '<span class="hint" style="margin:0">نصيحة: ضيف أصنافك وأسعارها من "المحل" وبتصير تسجّل الدين بكبسة.</span>');
       box.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => change(b.dataset.i));
       const cl = box.querySelector('[data-clear]'); if (cl) cl.onclick = () => change(null);
@@ -1327,7 +1462,7 @@
   function promiseCard(c) {
     const p = promiseOf(c.id); if (!p) return '';
     const late = p.data.date < todayKey();
-    return `<div class="card promise ${late ? 'late' : ''}"><div><b>${late ? '⏰ فات موعد الدفع' : '🤝 موعد الدفع'}: ${whenText(p.data.date)}</b>
+    return `<div class="card promise ${late ? 'late' : ''}"><div><b>${late ? `${ic('late')} فات موعد الدفع` : `${ic('cal')} موعد الدفع`}: ${whenText(p.data.date)}</b>
       <div class="hint" style="margin:3px 0 0"><span class="num">${p.data.date}</span>${p.data.amount ? ` · ${money(p.data.amount)}` : ''}${p.data.note ? ' · ' + esc(p.data.note) : ''}</div></div>
       <button class="btn small" data-act="promise">تعديل</button></div>`;
   }
@@ -1365,15 +1500,14 @@
   function renderCollect() {
     currentView = { name: 'collect', live: true };
     const { now, done, later } = collectList(), d = derived();
-    const reason = (r) => r.p ? (r.p.data.date < todayKey() ? `⏰ وعد يدفع ${whenText(r.p.data.date)}` : r.p.data.date === todayKey() ? '🤝 موعده اليوم' : `🤝 موعده ${whenText(r.p.data.date)}`) + (r.p.data.amount ? ` (${fmt(r.p.data.amount)} ${CUR})` : '') : `ما دفع من ${r.late} يوم`;
+    const reason = (r) => r.p ? (r.p.data.date < todayKey() ? `${ic('late')} وعد يدفع ${whenText(r.p.data.date)}` : r.p.data.date === todayKey() ? `${ic('cal')} موعده اليوم` : `${ic('cal')} موعده ${whenText(r.p.data.date)}`) + (r.p.data.amount ? ` (${fmt(r.p.data.amount)} ${CUR})` : '') : `ما دفع من ${r.late} يوم`;
     const item = (r, mode) => { const k = d.contact.get(r.c.id);
       return `<div class="citem"><div class="row" data-cust="${r.c.id}">${avatar(r.c)}<div class="main"><div class="title">${esc(r.c.name)}</div>
         <div class="sub">${reason(r)}${k ? ` · آخر تذكير ${whenText(dayKey(k.data.at))}` : ''}</div></div><div class="amt owe">${money(r.b)}</div></div>
-        ${mode === 'later' ? '' : `<div class="cbtns"><button data-act="addpay" data-id="${r.c.id}">💵 دفع</button><button data-act="promise" data-id="${r.c.id}">🤝 موعد</button>
-        ${r.c.phone ? `<button data-act="remind" data-id="${r.c.id}">💬 واتساب</button>` : ''}${mode === 'now' ? `<button data-spoke="${r.c.id}">✓ حكيت معه</button>` : ''}</div>`}</div>`; };
+        ${mode === 'later' ? '' : `<div class="cbtns"><button data-act="addpay" data-id="${r.c.id}">${ic('cash')} دفع</button><button data-act="promise" data-id="${r.c.id}">${ic('cal')} موعد</button>
+        ${r.c.phone ? `<button data-act="remind" data-id="${r.c.id}">${ic('chat')} واتساب</button>` : ''}${mode === 'now' ? `<button data-spoke="${r.c.id}">${ic('check')} حكيت معه</button>` : ''}</div>`}</div>`; };
     const sec = (t, rows, mode) => rows.length ? `<div class="sectiontitle">${t} (${rows.length})</div><div class="list">${rows.slice(0, 100).map((r) => item(r, mode)).join('')}</div>` : '';
-    $app.innerHTML = `${topbar('مين أطالب اليوم؟')}<main>
-      <div class="stat big" style="margin-bottom:12px"><div class="label">${now.length ? `${now.length} زبون لازم تحكي معهم` : 'خلصت، ما في حدا تطالبه هلأ 👌'}</div><div class="value">${money(now.reduce((s, r) => s + r.b, 0))}</div></div>
+    $app.innerHTML = `${topbar('مين أطالب اليوم؟')}<section class="hero"><div class="in"><div class="label">${now.length ? `${now.length} زبون لازم تحكي معهم` : 'خلصت، ما في حدا تطالبه هلأ'}</div><div class="value">${money(now.reduce((s, r) => s + r.b, 0))}</div></div></section><main>
       ${sec('اليوم', now, 'now')}${sec('حكيت معهم اليوم', done, 'done')}${sec('مواعيد جاية', later, 'later')}
       <div class="hint" style="margin:14px 4px">بيطلع هون كل زبون إجا موعد دفعه، أو ما دفع من ${settings().reminderDays} يوم. بتقدر تغيّر عدد الأيام من الإعدادات.</div>
       <div style="height:100px"></div></main>${navbar('collect')}`;
@@ -1388,21 +1522,21 @@
     let body = '';
     if (tab === 'needs') {
       const rows = extrasOf('need').sort((a, b) => (a.data.done ? 1 : 0) - (b.data.done ? 1 : 0) || (a.data.created_at < b.data.created_at ? 1 : -1));
-      body = `<form class="addrow" id="f-need"><input class="input" id="n-name" placeholder="شو ناقص؟ مثلاً: حليب" autocomplete="off"><input class="input qty" id="n-qty" placeholder="الكمية" autocomplete="off"><button class="btn primary">+</button></form>
-        <div class="list">${rows.length ? rows.map((x) => `<div class="txn ${x.data.done ? 'gone' : ''}"><button class="check" data-done="${x.id}" aria-label="انجاب">${x.data.done ? '✓' : ''}</button><div class="main"><div class="kind">${esc(x.data.name)}</div>${x.data.qty ? `<div class="meta">${esc(x.data.qty)}</div>` : ''}</div><button class="x" data-del="${x.id}" aria-label="حذف">✕</button></div>`).join('')
-          : '<div class="empty">ما في نواقص. اكتب فوق، أو احكي للمساعد 🎤: "ناقص حليب وسكر"</div>'}</div>
-        ${rows.length ? `<div class="actions" style="margin-top:12px"><button class="btn pay" id="n-wa">ابعت القائمة واتساب</button><button class="btn" id="n-clear">شيل اللي انجاب</button></div>` : ''}`;
+      body = `<form class="addrow" id="f-need"><input class="input" id="n-name" placeholder="شو ناقص؟ مثلاً: حليب" autocomplete="off"><input class="input qty" id="n-qty" placeholder="الكمية" autocomplete="off"><button class="btn primary" aria-label="ضيف">${ic('plus')}</button></form>
+        <div class="list">${rows.length ? rows.map((x) => `<div class="txn ${x.data.done ? 'gone' : ''}"><button class="check" data-done="${x.id}" aria-label="انجاب">${x.data.done ? ic('check') : ''}</button><div class="main"><div class="kind">${esc(x.data.name)}</div>${x.data.qty ? `<div class="meta">${esc(x.data.qty)}</div>` : ''}</div><button class="x" data-del="${x.id}" aria-label="حذف">${ic('x')}</button></div>`).join('')
+          : '<div class="empty">ما في نواقص. اكتب فوق، أو احكي للمساعد: "ناقص حليب وسكر"</div>'}</div>
+        ${rows.length ? `<div class="actions" style="margin-top:12px"><button class="btn pay" id="n-wa">${ic('chat')} ابعتها واتساب</button><button class="btn" id="n-clear">شيل اللي انجاب</button></div>` : ''}`;
     } else if (tab === 'expiry') {
       const rows = extrasOf('expiry').sort((a, b) => a.data.date.localeCompare(b.data.date));
       body = `<form class="card" id="f-exp"><label class="field"><span>الصنف</span><input class="input" id="e-name" placeholder="مثلاً: لبن 1 كيلو" autocomplete="off"></label>
         <label class="field"><span>تاريخ الانتهاء</span><input class="input" type="date" id="e-date"></label><button class="btn primary block">ضيف</button></form>
         <div class="list">${rows.length ? rows.map((x) => { const n = dayDiff(x.data.date);
-          return `<div class="txn"><div class="main"><div class="kind">${esc(x.data.name)}</div><div class="meta"><span class="num">${x.data.date}</span></div></div><span class="badge ${n < 0 ? '' : n <= 7 ? 'soon' : 'gray'}">${n < 0 ? `منتهي ${whenText(x.data.date)}` : n === 0 ? 'بينتهي اليوم' : `باقي ${n} يوم`}</span><button class="x" data-del="${x.id}" aria-label="حذف">✕</button></div>`; }).join('')
+          return `<div class="txn"><div class="main"><div class="kind">${esc(x.data.name)}</div><div class="meta"><span class="num">${x.data.date}</span></div></div><span class="badge ${n < 0 ? '' : n <= 7 ? 'soon' : 'gray'}">${n < 0 ? `منتهي ${whenText(x.data.date)}` : n === 0 ? 'بينتهي اليوم' : `باقي ${n} يوم`}</span><button class="x" data-del="${x.id}" aria-label="حذف">${ic('x')}</button></div>`; }).join('')
           : '<div class="empty">سجّل الأصناف اللي إلها تاريخ، والتطبيق بينبهك قبل أسبوع.</div>'}</div>`;
     } else if (tab === 'items') {
       const rows = extrasOf('item').sort((a, b) => a.data.name.localeCompare(b.data.name, 'ar'));
-      body = `${isMgr ? '<form class="addrow" id="f-item"><input class="input" id="i-name" placeholder="الصنف، مثلاً: ربطة خبز" autocomplete="off"><input class="input qty" id="i-price" inputmode="decimal" placeholder="السعر" autocomplete="off"><button class="btn primary">+</button></form>' : ''}
-        <div class="list">${rows.length ? rows.map((x) => `<div class="txn"><div class="main"><div class="kind">${esc(x.data.name)}</div></div><div class="amt">${money(x.data.price)}</div>${isMgr ? `<button class="x" data-del="${x.id}" aria-label="حذف">✕</button>` : ''}</div>`).join('')
+      body = `${isMgr ? `<form class="addrow" id="f-item"><input class="input" id="i-name" placeholder="الصنف، مثلاً: ربطة خبز" autocomplete="off"><input class="input qty" id="i-price" inputmode="decimal" placeholder="السعر" autocomplete="off"><button class="btn primary" aria-label="ضيف">${ic('plus')}</button></form>` : ''}
+        <div class="list">${rows.length ? rows.map((x) => `<div class="txn"><div class="main"><div class="kind">${esc(x.data.name)}</div></div><div class="amt">${money(x.data.price)}</div>${isMgr ? `<button class="x" data-del="${x.id}" aria-label="حذف">${ic('x')}</button>` : ''}</div>`).join('')
           : '<div class="empty">ضيف أكتر الأصناف اللي بينباعوا دين مع أسعارهم. لما تسجّل دين بتكبس على الصنف وبينحسب لحاله.</div>'}</div>
         <div class="hint" style="margin:10px 4px">لتغيير سعر صنف: اكتبه من جديد بنفس الاسم وبالسعر الجديد.</div>`;
     } else {
@@ -1412,9 +1546,9 @@
       body = `<input class="input" type="date" id="k-day" max="${todayKey()}" value="${day}" style="margin-bottom:12px">
         <div class="card">${line('بداية الدرج', k.open)}${line('بيع كاش', k.sales, 'credit', '+')}${line('تحصيل ديون (لحاله من الدفتر)', k.collected, 'credit', '+')}${line('مصاريف', k.out, 'owe', '−')}
           <div class="kv total"><span>المفروض بالدرج</span><b>${money(fromCents(k.expected))}</b></div>
-          ${k.counted == null ? '' : `${line('اللي عدّيته', k.counted)}<div class="kv"><span>الفرق</span><b class="${k.diff < 0 ? 'owe' : 'credit'}">${k.diff === 0 ? 'مزبوط 👌' : `${k.diff < 0 ? 'ناقص' : 'زايد'} ${money(fromCents(Math.abs(k.diff)))}`}</b></div>`}</div>
-        <div class="actions four">${[['open', 'بداية الدرج'], ['sale', '+ بيع كاش'], ['out', '− مصروف'], ['count', 'عدّ وسكّر']].map(([d, l]) => `<button class="btn" data-cash="${d}">${l}</button>`).join('')}</div>
-        <div class="list">${k.rows.length ? k.rows.map((x) => `<div class="txn"><div class="main"><div class="kind">${names[x.data.dir] || ''}${x.data.note ? ' · ' + esc(x.data.note) : ''}</div><div class="meta">${fmtDate(x.data.created_at).slice(11)} · ${esc(x.data.by || '')}</div></div><div class="amt ${x.data.dir === 'out' ? 'owe' : ''}">${money(x.data.amount)}</div>${isMgr ? `<button class="x" data-del="${x.id}" aria-label="حذف">✕</button>` : ''}</div>`).join('') : '<div class="empty">ما في حركات صندوق بهاليوم</div>'}</div>`;
+          ${k.counted == null ? '' : `${line('اللي عدّيته', k.counted)}<div class="kv"><span>الفرق</span><b class="${k.diff < 0 ? 'owe' : 'credit'}">${k.diff === 0 ? 'مزبوط' : `${k.diff < 0 ? 'ناقص' : 'زايد'} ${money(fromCents(Math.abs(k.diff)))}`}</b></div>`}</div>
+        <div class="tiles">${[['open', 'بداية الدرج', 'wallet'], ['sale', 'بيع كاش', 'plus'], ['out', 'مصروف', 'minus'], ['count', 'عدّ وسكّر', 'calc']].map(([d, l, i]) => `<button class="btn" data-cash="${d}">${ic(i)}${l}</button>`).join('')}</div>
+        <div class="list">${k.rows.length ? k.rows.map((x) => `<div class="txn"><div class="main"><div class="kind">${names[x.data.dir] || ''}${x.data.note ? ' · ' + esc(x.data.note) : ''}</div><div class="meta">${fmtDate(x.data.created_at).slice(11)} · ${esc(x.data.by || '')}</div></div><div class="amt ${x.data.dir === 'out' ? 'owe' : ''}">${money(x.data.amount)}</div>${isMgr ? `<button class="x" data-del="${x.id}" aria-label="حذف">${ic('x')}</button>` : ''}</div>`).join('') : '<div class="empty">ما في حركات صندوق بهاليوم</div>'}</div>`;
     }
     $app.innerHTML = `${topbar('المحل')}<main>
       <div class="tabs">${[['needs', 'النواقص'], ['expiry', 'الصلاحيات'], ['cash', 'الصندوق'], ['items', 'الأصناف']].map(([k, l]) => `<button data-st="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -1476,11 +1610,11 @@
     const from = Math.max(0, list.length - 18), rows = list.slice(from), b = balanceOf(c.id);
     const W = 1080, RH = 84, top = 430, H = top + 70 + Math.max(1, rows.length) * RH + (from ? RH : 0) + 130;
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-    const x = cv.getContext('2d'), font = (n, w) => { x.font = `${w || 400} ${n}px "Segoe UI", Tahoma, "Noto Sans Arabic", system-ui, sans-serif`; };
+    const x = cv.getContext('2d'), font = (n, w) => { x.font = `${w || 400} ${n}px Cairo, "Segoe UI", Tahoma, "Noto Sans Arabic", system-ui, sans-serif`; };
     const text = (s, px, py, color, align, dir, max) => { x.fillStyle = color; x.textAlign = align; x.direction = dir || 'rtl';
       s = String(s); if (max && x.measureText(s).width > max) { while (s.length > 1 && x.measureText(s + '…').width > max) s = s.slice(0, -1); s += '…'; } x.fillText(s, px, py); };
     x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
-    x.fillStyle = '#0f766e'; x.fillRect(0, 0, W, 170);
+    x.fillStyle = '#0a4f49'; x.fillRect(0, 0, W, 170);
     font(52, 700); text(S.shop.name, W - 50, 80, '#fff', 'right', 'rtl', 700);
     font(32); text('كشف حساب', W - 50, 134, '#d5efec', 'right'); text(todayKey(), 50, 134, '#d5efec', 'left', 'ltr');
     font(44, 700); text(c.name, W - 50, 240, '#1f2933', 'right', 'rtl', W - 100);
@@ -1523,7 +1657,7 @@
     const say = (id) => { const c = S.customers.get(id), b = balanceOf(id); return b > 0 ? `على ${c.name} ${fmt(b)} شيكل` : b < 0 ? `${c.name} إله عندك ${fmt(-b)} شيكل` : `${c.name} حسابه صافي`; };
     openModal(`<h2>${ids.length ? 'الجواب' : 'ما عرفت مين الزبون'}</h2>
       ${ids.length ? `<div class="list">${ids.map((id) => { const c = S.customers.get(id), b = balanceOf(id); return `<div class="row" data-open="${id}">${avatar(c)}<div class="main"><div class="title">${esc(c.name)}</div><div class="sub">${b < 0 ? 'إله عندك' : b > 0 ? 'عليه' : 'حسابه صافي'}</div></div><div class="amt ${b > 0 ? 'owe' : 'credit'}">${money(Math.abs(b))}</div></div>`; }).join('')}</div>` : `<div class="warn">سمعت: «${esc(rest)}». جرّب احكي الاسم متل ما هو بالدفتر.</div>`}
-      <div class="row2" style="margin-top:12px"><button class="btn" data-close>إغلاق</button><button class="btn primary" id="a-again">🎤 سؤال تاني</button></div>`, (m) => {
+      <div class="row2" style="margin-top:12px"><button class="btn" data-close>إغلاق</button><button class="btn primary" id="a-again">${ic('mic')} سؤال تاني</button></div>`, (m) => {
       m.querySelector('[data-close]').onclick = closeModal;
       m.querySelector('#a-again').onclick = () => voiceModal(presetId);
       m.querySelectorAll('[data-open]').forEach((r) => r.onclick = () => { closeModal(); go('customer', { id: r.dataset.open }); });
@@ -1544,14 +1678,17 @@
 
   // Shown once per phone after the update
   function whatsNew() {
-    try { if (localStorage.getItem('nono-news') === '2') return; localStorage.setItem('nono-news', '2'); } catch (e) { return; }
+    try { if (localStorage.getItem('nono-news') === '3') return; localStorage.setItem('nono-news', '3'); } catch (e) { return; }
     if ($modal.firstChild) return;
-    openModal(`<h2>شو الجديد بالدفتر؟</h2><div class="card news">
-      <p>🔔 <b>المطالبة:</b> مين لازم تطالبه اليوم، ومواعيد الدفع اللي وعدوك فيها.</p>
-      <p>🏪 <b>المحل:</b> النواقص، تواريخ الصلاحية، صندوق اليوم، والأصناف السريعة.</p>
-      <p>🖼 <b>كشف حساب كصورة</b> مرتبة بتبعتها للزبون.</p>
-      <p>🎤 <b>المساعد</b> صار يجاوبك: "قديش على أبو أحمد؟" وبيضيف نواقص: "ناقص حليب وسكر".</p>
-      <p>🌙 <b>وضع ليلي</b> من الإعدادات.</p></div><button class="btn primary block" data-close>يلا</button>`, (m) => { m.querySelector('[data-close]').onclick = closeModal; });
+    const offer = bioOk && !bioUsable();
+    openModal(`<h2>شكل جديد للدفتر</h2><div class="card news">
+      ${offer ? `<p><span class="tic p">${ic('finger')}</span><span><b>افتح بالبصمة</b> بدل الرمز. الرمز بيضل شغّال احتياط، وبتقدر توقفها من الإعدادات.</span></p>` : ''}
+      <p><span class="tic p">${ic('adduser')}</span><span>زر <b>إضافة زبون</b> صار جنب البحث، وما عاد يغطي على المبالغ.</span></p>
+      <p><span class="tic p">${ic('book')}</span><span>خط وأيقونات أوضح، ورصيد كل زبون بأول الصفحة.</span></p></div>
+      ${offer ? `<button class="btn primary block" id="nw-bio">${ic('finger')} فعّل البصمة</button><button class="btn block" data-close style="margin-top:8px">مش هلأ</button>` : '<button class="btn primary block" data-close>يلا</button>'}`, (m) => {
+      m.querySelector('[data-close]').onclick = closeModal;
+      const b = m.querySelector('#nw-bio'); if (b) b.onclick = async () => { if (await bioEnable()) closeModal(); };
+    });
   }
 
   // ---------- global clicks ----------
@@ -1581,7 +1718,7 @@
       case 'collect': go('collect'); break;
       case 'shop': go('shop', { tab: a.dataset.tab || 'needs' }); break;
       case 'csv': exportCsv(); break;
-      case 'lock': S.role = null; currentView = { name: 'home' }; history.replaceState(currentView, ''); render(); break;
+      case 'lock': S.role = null; bioAsked = true; /* locked by hand: wait for a tap */ currentView = { name: 'home' }; history.replaceState(currentView, ''); render(); break;
     }
   });
 
@@ -1596,6 +1733,7 @@
     catch (e) { $app.innerHTML = '<div class="boot">المتصفح ما بيسمح بالتخزين. جرّب Chrome.</div>'; return; }
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+    bioCheck();
     currentView = { name: 'home' }; history.replaceState(currentView, '');
     render();
     if (S.shop) scheduleSync(500);
