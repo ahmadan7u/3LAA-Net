@@ -217,5 +217,20 @@
     return top;
   }
 
-  root.NonoVoice = { parse, best, norm };
+  // Sentences that are not an entry: a question about a balance, or something missing from the shelf.
+  // command("قديش على أبو أحمد") → {type:'ask', rest}; command("ناقص حليب وسكر") → {type:'need', items}
+  const ASK = new Set(['كم', 'قديش', 'قديه', 'اديش', 'ادي', 'شقد', 'كمان كم'].map(norm));
+  const NEED = new Set(['ناقص', 'ناقصنا', 'ناقصني', 'نواقص', 'النواقص', 'بدنا نجيب', 'خلص عنا'].map(norm));
+  function command(text) {
+    const words = String(text || '').trim().replace(/[؟?.!]+$/g, '').split(/\s+/).filter(Boolean);
+    if (words.length < 2) return null;
+    const one = norm(words[0]), two = norm(words.slice(0, 2).join(' '));
+    if (ASK.has(one)) return { type: 'ask', rest: words.slice(1).filter((w) => !/^(رصيد|حساب|دين|باقي|ضايل|صار)$/.test(norm(w))).join(' ') };
+    const cut = NEED.has(two) ? 2 : NEED.has(one) ? 1 : 0;
+    if (!cut || words.length <= cut) return null;
+    const items = words.slice(cut).join(' ').split(/\s*[،,]\s*|\s+و\s*(?=\S{2,})/).map((x) => x.trim()).filter(Boolean);
+    return items.length ? { type: 'need', items } : null;
+  }
+
+  root.NonoVoice = { parse, best, norm, command };
 })(typeof window !== 'undefined' ? window : globalThis);

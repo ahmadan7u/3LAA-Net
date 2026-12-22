@@ -6,6 +6,16 @@
   'use strict';
   const CFG = window.NONO_CONFIG;
   const CUR = CFG.currency;
+  // Light / dark, chosen per phone
+  const themePref = () => { try { return localStorage.getItem('nono-theme') || 'light'; } catch (e) { return 'light'; } };
+  const darkMq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : { matches: false };
+  function applyTheme() {
+    const t = themePref(), dark = t === 'dark' || (t === 'auto' && darkMq.matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    const mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.content = dark ? '#0b3b37' : '#0f766e';
+  }
+  applyTheme();
+  if (darkMq.addEventListener) darkMq.addEventListener('change', applyTheme);
   const $app = document.getElementById('app');
   const $modal = document.getElementById('modal-root');
 
@@ -40,9 +50,14 @@
     const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
     return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
-  function toast(msg, ms = 2200) {
+  function toast(msg, ms = 2200, action) {
     const t = document.getElementById('toast');
     t.textContent = msg; t.hidden = false;
+    if (action) {
+      const b = document.createElement('button'); b.textContent = action.label;
+      b.onclick = () => { t.hidden = true; action.run(); };
+      t.appendChild(b);
+    }
     clearTimeout(toast._t); toast._t = setTimeout(() => { t.hidden = true; }, ms);
   }
   const KIND = {
@@ -99,6 +114,26 @@
     }
   };
 
+  // Extras (promises, shopping list, expiry, quick items, cash) live in their own database, so the
+  // debt book's database keeps its version and an older cached copy of the app can still open it.
+  const XDB = {
+    db: null,
+    open() {
+      return new Promise((res, rej) => {
+        const r = indexedDB.open('nono-extras', 1);
+        r.onupgradeneeded = () => { r.result.createObjectStore('kv'); r.result.createObjectStore('rows', { keyPath: 'id' }); };
+        r.onsuccess = () => { XDB.db = r.result; res(); };
+        r.onerror = () => rej(r.error);
+      });
+    },
+    run(store, mode, fn) {
+      return new Promise((res, rej) => {
+        const t = XDB.db.transaction(store, mode); const q = fn(t.objectStore(store));
+        t.oncomplete = () => res(q ? q.result : undefined); t.onerror = () => rej(t.error);
+      });
+    }
+  };
+
   // ---------- state ----------
   const S = {
     shop: null,          // {id, name, key, settings}
@@ -106,6 +141,8 @@
     customers: new Map(),
     txns: new Map(),
     dirty: { customers: new Set(), txns: new Set(), settings: false },
+    extras: new Map(),   // id -> {id, type, data, deleted, updated_at}
+    xdirty: new Set(), xLastPull: null,
     lastPull: null,
     role: null,          // 'manager' | 'employee' after unlocking
     sync: { state: 'idle', at: null, error: null }
@@ -130,7 +167,23 @@
     S.dirty.settings = !!d.settings;
     (await DB.all('customers')).forEach((c) => S.customers.set(c.id, c));
     (await DB.all('txns')).forEach((t) => S.txns.set(t.id, t));
+    (await XDB.run('rows', 'readonly', (s) => s.getAll())).forEach((x) => S.extras.set(x.id, x));
+    const xm = (await XDB.run('kv', 'readonly', (s) => s.get('meta'))) || {};
+    S.xdirty = new Set(xm.dirty || []); S.xLastPull = xm.lastPull || null;
   }
+  const saveXMeta = () => XDB.run('kv', 'readwrite', (s) => { s.put({ dirty: [...S.xdirty], lastPull: S.xLastPull }, 'meta'); });
+  async function saveExtra(type, data, old) {
+    const x = { id: old ? old.id : uuid(), type, data: Object.assign({ created_at: nowIso(), by: S.device.userName }, old && old.data, data), deleted: false, updated_at: nowIso() };
+    return putExtra(x);
+  }
+  const dropExtra = (x) => putExtra(Object.assign({}, x, { deleted: true, updated_at: nowIso() }));
+  async function putExtra(x) {
+    S.extras.set(x.id, x); S.xdirty.add(x.id);
+    await XDB.run('rows', 'readwrite', (s) => { s.put(x); }); await saveXMeta(); invalidate(); scheduleSync();
+    return x;
+  }
+  const extrasOf = (type) => [...S.extras.values()].filter((x) => x.type === type && !x.deleted);
+  const pendingCount = () => S.dirty.customers.size + S.dirty.txns.size + S.xdirty.size;
   async function saveCustomer(c) {
     c.updated_at = nowIso();
     S.customers.set(c.id, c);
@@ -166,7 +219,11 @@
     const ord = (a, b) => (a.occurred_at < b.occurred_at ? -1 : a.occurred_at > b.occurred_at ? 1
       : (a.created_at || '') < (b.created_at || '') ? -1 : (a.created_at || '') > (b.created_at || '') ? 1 : 0);
     for (const arr of byCust.values()) arr.sort(ord);
-    cache = { bal, lastPay, lastTx, byCust };
+    const promise = new Map(), contact = new Map();
+    const newest = (map, x) => { const o = map.get(x.data.customer_id); if (!o || o.data.created_at < x.data.created_at) map.set(x.data.customer_id, x); };
+    extrasOf('promise').forEach((x) => newest(promise, x));
+    extrasOf('contact').forEach((x) => { const o = contact.get(x.data.customer_id); if (!o || o.data.at < x.data.at) contact.set(x.data.customer_id, x); });
+    cache = { bal, lastPay, lastTx, byCust, promise, contact };
     return cache;
   }
   const balanceOf = (id) => fromCents(derived().bal.get(id) || 0);
@@ -189,6 +246,73 @@
       }
     }
     return open; // [{at, left(cents)}]
+  }
+
+  // ---------- promises, collection list, trust ----------
+  const todayKey = () => dayKey(new Date());
+  const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return dayKey(d); };
+  const dayDiff = (key) => Math.round((new Date(key + 'T12:00') - new Date(todayKey() + 'T12:00')) / 86400000); // + = in the future
+  const whenText = (key) => { const n = dayDiff(key); return n === 0 ? 'اليوم' : n === 1 ? 'بكرة' : n === -1 ? 'مبارح' : n > 0 ? `بعد ${n} يوم` : `قبل ${-n} يوم`; };
+
+  // Days since the customer last paid (or since their oldest open debt if they never did)
+  function lateDays(id) {
+    const lp = derived().lastPay.get(id);
+    return daysSince(lp ? lp.occurred_at : (agingOf(id)[0] || {}).at || nowIso());
+  }
+  // The customer's open promise, or null once it was paid (or nothing is owed any more)
+  function promiseOf(id) {
+    const d = derived(), p = d.promise.get(id);
+    if (!p || (d.bal.get(id) || 0) <= 0) return null;
+    const paid = (d.byCust.get(id) || []).filter((t) => !t.voided && t.kind === 'payment' && new Date(t.created_at || t.occurred_at) > new Date(p.data.created_at))
+      .reduce((s, t) => s + cents(t.amount), 0);
+    if (p.data.amount ? paid >= cents(p.data.amount) : paid > 0) return null;
+    return p;
+  }
+  // Who to ask for money: promises due first, then people who have not paid for a long time.
+  function collectList() {
+    const d = derived(), st = settings(), today = todayKey();
+    const now = [], done = [], later = [];
+    for (const c of S.customers.values()) {
+      const b = fromCents(d.bal.get(c.id) || 0);
+      if (b <= 0 || c.status === 'archived') continue;
+      const p = promiseOf(c.id), late = lateDays(c.id);
+      const r = { c, b, p, late };
+      if (p && p.data.date > today) { later.push(r); continue; }
+      if (!p && late < st.reminderDays) continue;
+      const k = d.contact.get(c.id);
+      (k && dayKey(k.data.at) === today ? done : now).push(r);
+    }
+    const ord = (x, y) => (x.p ? 0 : 1) - (y.p ? 0 : 1) || (x.p && y.p ? x.p.data.date.localeCompare(y.p.data.date) : 0) || y.b - x.b;
+    now.sort(ord); done.sort(ord); later.sort((x, y) => x.p.data.date.localeCompare(y.p.data.date));
+    return { now, done, later };
+  }
+  // How well someone pays, from their own history. Silent until there is enough of it to be fair.
+  function trustOf(id) {
+    const list = (derived().byCust.get(id) || []).filter((t) => !t.voided);
+    if (list.filter((t) => t.kind === 'debt').length < 3 || daysSince(list[0].occurred_at) < 14) return null;
+    let score = 100; const why = [];
+    const open = agingOf(id)[0], age = open ? daysSince(open.at) : 0;
+    if (age > 60) { score -= 45; why.push(`عليه دين من ${age} يوم`); } else if (age > 30) { score -= 25; why.push(`عليه دين من ${age} يوم`); }
+    const p = promiseOf(id);
+    if (p && p.data.date < todayKey()) { score -= 20; why.push('فات موعد دفعه'); }
+    if (balanceOf(id) > limitOf(S.customers.get(id))) { score -= 20; why.push('فوق حده'); }
+    const recent = list.filter((t) => daysSince(t.occurred_at) <= 90);
+    const sum = (k) => recent.filter((t) => t.kind === k).reduce((s, t) => s + cents(t.amount), 0);
+    if (sum('payment') < sum('debt') * 0.5) { score -= 20; why.push('بيدفع أقل من نص اللي بياخده'); }
+    return score >= 75 ? { cls: 'good', label: '⭐ دفّيع ممتاز', why: why.join('، ') } : score >= 45 ? { cls: 'mid', label: '👍 دفعه مقبول', why: why.join('، ') } : { cls: 'bad', label: '⚠️ انتبه قبل ما تديّنه', why: why.join('، ') };
+  }
+  // The cash drawer for one day. Debt payments are counted by themselves.
+  function cashDay(day) {
+    const rows = extrasOf('cash').filter((x) => x.data.day === day).sort((a, b) => (a.data.created_at < b.data.created_at ? 1 : -1));
+    const sum = (k) => rows.filter((x) => x.data.dir === k).reduce((s, x) => s + cents(x.data.amount), 0);
+    const last = (k) => rows.find((x) => x.data.dir === k);
+    let collected = 0;
+    // a prepaid opening balance is stored as a payment, but no cash came in for it
+    for (const t of S.txns.values()) if (!t.voided && t.kind === 'payment' && dayKey(t.occurred_at) === day && !/^رصيد افتتاحي/.test(t.note || '')) collected += cents(t.amount);
+    const open = last('open') ? cents(last('open').data.amount) : 0;
+    const expected = open + sum('sale') + collected - sum('out');
+    const counted = last('count') ? cents(last('count').data.amount) : null;
+    return { rows, open, sales: sum('sale'), out: sum('out'), collected, expected, counted, diff: counted == null ? null : counted - expected };
   }
 
   // ---------- sync with the shop database ----------
@@ -240,8 +364,9 @@
       await mergeRemote(res);
       S.lastPull = res.now;
       await saveMeta();
+      await syncExtras();
       setSync('ok');
-      if (currentView && currentView.live) render();
+      refreshLive();
     } catch (e) {
       console.warn('sync failed', e);
       if (e.status && /invalid shop key/.test(e.message)) setSync('error', 'رمز المحل غير صحيح');
@@ -251,6 +376,33 @@
       syncing = false;
       if (syncAgain) { syncAgain = false; scheduleSync(500); }
     }
+  }
+
+  // A redraw must not wipe what someone is typing on the page.
+  function refreshLive() {
+    if (!currentView || !currentView.live || !S.role) return;
+    const el = document.activeElement;
+    if (el && $app.contains(el) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) { if (currentView.name === 'home') paintList(); return; }
+    render();
+  }
+
+  // Extras are a convenience: if this fails the debt book still counts as synced, and the rows stay queued.
+  async function syncExtras() {
+    try {
+      const sent = [...S.xdirty].map((id) => S.extras.get(id)).filter(Boolean);
+      const since = S.xLastPull ? new Date(new Date(S.xLastPull).getTime() - 120000).toISOString() : null;
+      const res = await rpc('extras_sync', { p_key: S.shop.key, p_rows: sent, p_since: since });
+      sent.forEach((x) => { if (S.extras.get(x.id) === x) S.xdirty.delete(x.id); }); // edited meanwhile = still queued
+      const rows = [];
+      for (const r of res.rows || []) {
+        const l = S.extras.get(r.id);
+        if (l && S.xdirty.has(r.id) && new Date(l.updated_at) > new Date(r.updated_at)) continue;
+        const x = { id: r.id, type: r.type, data: r.data || {}, deleted: r.deleted, updated_at: r.updated_at };
+        S.extras.set(x.id, x); rows.push(x);
+      }
+      if (rows.length) await XDB.run('rows', 'readwrite', (s) => { rows.forEach((x) => s.put(x)); });
+      S.xLastPull = res.now; await saveXMeta(); invalidate();
+    } catch (e) { console.warn('extras sync failed', e); }
   }
 
   async function mergeRemote(res) {
@@ -295,25 +447,35 @@
     if (v.name === 'customer' && S.customers.has(v.id)) return renderCustomer(v.id);
     if (v.name === 'reports') return renderReports(v.tab || 'debtors');
     if (v.name === 'settings') return renderSettings();
+    if (v.name === 'collect') return renderCollect();
+    if (v.name === 'shop') return renderShop(v.tab || 'needs');
     return renderHome();
   }
 
   function topbar(title, back) {
     const st = S.sync.state;
-    const pending = S.dirty.customers.size + S.dirty.txns.size;
+    const pending = pendingCount();
     const dotCls = st === 'ok' || st === 'busy' ? '' : st === 'error' ? 'err' : 'off';
     const label = st === 'busy' ? 'مزامنة…' : st === 'offline' ? 'بدون نت' : st === 'error' ? 'خطأ بالمزامنة' : pending ? 'بانتظار الرفع' : 'محفوظ';
     return `<header class="topbar">
       ${back ? '<button class="iconbtn" data-act="back">→</button>' : ''}
       <h1>${esc(title)}</h1>
       <span class="sync" id="syncbadge" data-act="sync"><span class="dot ${dotCls}"></span>${label}${pending ? ` (${pending})` : ''}</span>
-      ${back ? '' : '<button class="iconbtn" data-act="reports">تقارير</button><button class="iconbtn" data-act="settings">⚙</button>'}
+      ${back ? '' : '<button class="iconbtn" data-act="settings" aria-label="الإعدادات">⚙</button>'}
     </header>`;
   }
   function paintSync() {
     const el = document.getElementById('syncbadge'); if (!el) return;
     const tmp = document.createElement('div'); tmp.innerHTML = topbar('', false);
     el.replaceWith(tmp.querySelector('#syncbadge'));
+  }
+
+  function navbar(on) {
+    const due = collectList().now.length;
+    const b = (act, icon, label, n) => `<button data-act="${act}" class="${on === act ? 'on' : ''}"><span class="ni">${icon}${n ? `<i>${n}</i>` : ''}</span>${label}</button>`;
+    return `<nav class="nav">${b('home', '📒', 'الدفتر')}${b('collect', '🔔', 'المطالبة', due)}
+      <button class="navmic" data-act="voice" aria-label="المساعد الصوتي">🎤</button>
+      ${b('shop', '🏪', 'المحل')}${b('reports', '📊', 'تقارير')}</nav>`;
   }
 
   // --- first run: create a shop or link this phone to one
@@ -416,7 +578,7 @@
       if (!st.managerPin || h === st.managerPin) S.role = 'manager';
       else if (st.employeePin && h === st.employeePin) S.role = 'employee';
       else { if (!silent || entered.length >= 6) { document.getElementById('pin-err').textContent = 'الرمز غلط'; entered = ''; dots(); } return; }
-      currentView = currentView || { name: 'home' }; history.replaceState(currentView, ''); render();
+      currentView = currentView || { name: 'home' }; history.replaceState(currentView, ''); render(); whatsNew();
     };
     $app.querySelectorAll('[data-n]').forEach((b) => b.onclick = () => {
       const n = b.dataset.n;
@@ -451,18 +613,18 @@
         <div class="stat big"><div class="label">مجموع الديون على الناس (${debtors} زبون)</div><div class="value">${money(fromCents(marketDebt))}</div></div>
         <div class="stat"><div class="label">دين جديد اليوم</div><div class="value owe">${money(fromCents(todayDebt))}</div></div>
         <div class="stat"><div class="label">تحصيل اليوم</div><div class="value credit">${money(fromCents(todayPay))}</div></div>
-        ${creditTotal ? `<div class="stat big" style="background:#fff;color:inherit"><div class="label" style="color:var(--muted)">رصيد للزبائن عندك (دافعين مقدّم)</div><div class="value credit" style="font-size:22px">${money(fromCents(creditTotal))}</div></div>` : ''}
+        ${creditTotal ? `<div class="stat big" style="background:var(--card);color:inherit"><div class="label" style="color:var(--muted)">رصيد للزبائن عندك (دافعين مقدّم)</div><div class="value credit" style="font-size:22px">${money(fromCents(creditTotal))}</div></div>` : ''}
       </div>
+      ${homeAlerts()}
       <input class="search" id="q" type="search" placeholder="ابحث باسم الزبون أو رقم الجوال…" value="${esc(homeSearch)}">
       <div class="chips">
         ${[['owe', 'عليهم دين'], ['all', 'الكل'], ['over', 'فوق الحد'], ['late', 'متأخرين'], ['credit', 'إلهم رصيد'], ['archived', 'مؤرشف']]
           .map(([k, l]) => `<button class="chip ${homeFilter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}
       </div>
       <div class="list" id="clist"></div>
-      <div style="height:80px"></div>
+      <div style="height:150px"></div>
     </main>
-    <button class="fab" data-act="newcust">+ زبون</button>
-    <button class="fab mic" data-act="voice" aria-label="المساعد الصوتي">🎤</button>`;
+    <button class="fab up" data-act="newcust">+ زبون</button>${navbar('home')}`;
     const q = document.getElementById('q');
     q.oninput = () => { homeSearch = q.value; paintList(); };
     $app.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => { homeFilter = b.dataset.f; renderHome(); });
@@ -478,7 +640,7 @@
       if (homeFilter === 'owe') return b > 0;
       if (homeFilter === 'credit') return b < 0;
       if (homeFilter === 'over') return b > limitOf(c);
-      if (homeFilter === 'late') { const lp = d.lastPay.get(c.id); return b > 0 && daysSince(lp ? lp.occurred_at : (agingOf(c.id)[0] || {}).at || nowIso()) >= st.reminderDays; }
+      if (homeFilter === 'late') return b > 0 && lateDays(c.id) >= st.reminderDays;
       return true;
     });
     rows.sort((a, b) => (q ? normName(a.name).localeCompare(normName(b.name), 'ar') : (d.bal.get(b.id) || 0) - (d.bal.get(a.id) || 0)));
@@ -491,7 +653,7 @@
       const b = fromCents(d.bal.get(c.id) || 0);
       const lp = d.lastPay.get(c.id);
       const over = b > limitOf(c);
-      return `<div class="row" data-cust="${c.id}">
+      return `<div class="row" data-cust="${c.id}">${avatar(c)}
         <div class="main"><div class="title">${esc(c.name)}${c.nickname ? ` <span class="badge gray">${esc(c.nickname)}</span>` : ''}${over ? '<span class="badge">فوق الحد</span>' : ''}${c.status === 'blocked' ? '<span class="badge">موقوف</span>' : ''}</div>
         <div class="sub">${lp ? `آخر دفعة ${fmt(lp.amount)} ${CUR} قبل ${daysSince(lp.occurred_at)} يوم` : 'ما في دفعات'}</div></div>
         <div class="amt ${b > 0 ? 'owe' : b < 0 ? 'credit' : 'zero'}">${money(Math.abs(b))}${b < 0 ? '<div class="sub credit" style="font-size:11px">إله</div>' : ''}</div>
@@ -517,13 +679,16 @@
         <div class="value ${b > 0 ? 'owe' : b < 0 ? 'credit' : 'zero'}">${money(Math.abs(b))}</div>
         <div class="hint" style="margin:0">الحد: ${money(lim)}${c.phone ? ` · <span class="num">${esc(c.phone)}</span>` : ' · بدون رقم'}${c.status === 'blocked' ? ' · <b class="owe">موقوف عن الدين</b>' : ''}</div>
         <div class="limitbar"><div class="${b > lim ? 'over' : ''}" style="width:${pct}%"></div></div>
+        ${trustHtml(id)}
       </div>
+      ${promiseCard(c)}
       <div class="actions">
         <button class="btn debt" data-act="adddebt">+ دين</button>
         <button class="btn pay" data-act="addpay">دفعة</button>
       </div>
-      <div class="actions three">
+      <div class="actions four">
         <button class="btn" data-act="payall" ${b > 0 ? '' : 'disabled'}>سدّد الكل</button>
+        <button class="btn" data-act="promise" ${b > 0 ? '' : 'disabled'}>موعد دفع</button>
         <button class="btn" data-act="remind">تذكير واتس</button>
         <button class="btn" data-act="statement">كشف حساب</button>
       </div>
@@ -621,6 +786,7 @@
       ${kind === 'debt' && c.status === 'blocked' ? '<div class="warn">هاد الزبون موقوف عن الدين.</div>' : ''}
       <label class="field"><input class="input money" id="t-amt" inputmode="decimal" placeholder="0" value="${preset ? esc(preset) : ''}"></label>
       <div id="t-after" class="hint" style="text-align:center"></div>
+      ${kind === 'debt' ? '<div class="chips wrap quick" id="t-items"></div>' : ''}
       <label class="field"><span>${kind === 'debt' ? 'شو أخد؟ (اختياري)' : 'ملاحظة (اختياري)'}</span><input class="input" id="t-note" placeholder="${kind === 'debt' ? 'مثلاً: خبز وحليب' : ''}"></label>
       ${kind === 'opening' ? `<label class="field"><span>نوع الرصيد</span><select class="input" id="t-side"><option value="owe">عليه (مدين إلك)</option><option value="credit">إله (دافع مقدّم)</option></select></label>` : ''}
       <details style="margin-bottom:12px"><summary class="hint" style="margin:0">تغيير التاريخ</summary>
@@ -639,6 +805,7 @@
       };
       amtEl.oninput = after; after();
       const side = m.querySelector('#t-side'); if (side) side.onchange = after;
+      if (kind === 'debt') quickItems(m.querySelector('#t-items'), amtEl, m.querySelector('#t-note'), after);
       setTimeout(() => amtEl.focus(), 50);
       m.querySelector('[data-close]').onclick = closeModal;
       m.querySelector('#t-save').onclick = async () => {
@@ -657,7 +824,7 @@
         const t = newTxn(customerId, k, v, note, when);
         await saveTxn(t);
         closeModal(); render();
-        toast(`انحفظ ${KIND[k].label} ${fmt(v)} ${CUR}`);
+        toast(`انحفظ ${KIND[k].label} ${fmt(v)} ${CUR}`, 6000, undoAction(t));
         if (c.phone && (k === 'debt' || k === 'payment')) offerReceipt(c, t);
       };
     });
@@ -703,9 +870,11 @@
   function statementModal(c) {
     const text = statementText(c);
     openModal(`<h2>كشف حساب</h2><div class="card" style="white-space:pre-line;font-size:14px;line-height:1.7">${esc(text)}</div>
-      <div class="row2"><button class="btn" data-close>إغلاق</button><button class="btn" id="st-copy">نسخ</button><button class="btn pay" id="st-wa">واتساب</button></div>`, (m) => {
+      <div class="row2"><button class="btn" data-close>إغلاق</button><button class="btn" id="st-copy">نسخ</button><button class="btn pay" id="st-wa">واتساب</button></div>
+      <button class="btn primary block" id="st-img" style="margin-top:10px">🖼 شارك الكشف كصورة مرتبة</button>`, (m) => {
       m.querySelector('[data-close]').onclick = closeModal;
       m.querySelector('#st-copy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(text); toast('انتسخ'); };
+      m.querySelector('#st-img').onclick = () => shareStatementImage(c);
       m.querySelector('#st-wa').onclick = () => openWhatsApp(c.phone, text);
     });
   }
@@ -780,7 +949,7 @@
       const sum = (k) => fromCents(live.filter((t) => t.kind === k).reduce((s, t) => s + cents(t.amount), 0));
       const byUser = {};
       live.forEach((t) => { const u = t.recorded_by || '—'; byUser[u] = byUser[u] || { debt: 0, pay: 0 }; if (KIND[t.kind].sign > 0) byUser[u].debt += cents(t.amount); else byUser[u].pay += cents(t.amount); });
-      body = `<input class="input" type="date" id="r-day" value="${day}" style="margin-bottom:12px">
+      body = `${trendChart()}<input class="input" type="date" id="r-day" value="${day}" style="margin-bottom:12px">
         <div class="stats"><div class="stat"><div class="label">دين جديد</div><div class="value owe">${money(sum('debt'))}</div></div>
         <div class="stat"><div class="label">تحصيل (المفروض بالدرج)</div><div class="value credit">${money(sum('payment'))}</div></div></div>
         ${Object.keys(byUser).length > 1 ? `<div class="card"><table class="tbl"><tr><th>مين سجّل</th><th class="n">دين</th><th class="n">تحصيل</th></tr>
@@ -802,10 +971,10 @@
         <div class="hint" style="margin:10px 0 0">الفرق الموجب يعني الدين عم يكبر بهاد الشهر.</div></div>`;
       exportRows = [['الشهر', 'دين جديد', 'تحصيل']].concat(keys.map((k) => [k, fromCents(months[k].debt), fromCents(months[k].pay)]));
     }
-    $app.innerHTML = `${topbar('التقارير', true)}<main>
+    $app.innerHTML = `${topbar('التقارير')}<main>
       <div class="tabs">${[['debtors', 'المديونين'], ['aging', 'أعمار الديون'], ['daily', 'يومي'], ['monthly', 'شهري']].map(([k, l]) => `<button data-rt="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${body}
-      <button class="btn block" data-act="csv" style="margin-top:12px">تصدير Excel (CSV)</button></main>`;
+      <button class="btn block" data-act="csv" style="margin-top:12px">تصدير Excel (CSV)</button><div style="height:90px"></div></main>${navbar('reports')}`;
     $app.querySelectorAll('[data-rt]').forEach((b) => b.onclick = () => { currentView.tab = b.dataset.rt; history.replaceState(currentView, ''); renderReports(b.dataset.rt); });
     const rd = document.getElementById('r-day'); if (rd) rd.onchange = () => { reportDay = rd.value; renderReports('daily'); };
     $app.querySelectorAll('tr[data-cust], .txn[data-cust]').forEach((el) => el.onclick = () => go('customer', { id: el.dataset.cust }));
@@ -831,10 +1000,12 @@
         <div class="kv"><span>المحل</span><b>${esc(S.shop.name)}</b></div>
         <div class="kv"><span>المستخدم على هاد الجوال</span><span>${esc(S.device.userName)} (${S.role === 'manager' ? 'مدير' : 'موظف'})</span></div>
         <div class="kv"><span>آخر مزامنة</span><span class="num">${S.sync.at ? fmtDate(S.sync.at) : (S.lastPull ? fmtDate(S.lastPull) : '—')}</span></div>
-        <div class="kv"><span>حركات بانتظار الرفع</span><span>${S.dirty.customers.size + S.dirty.txns.size}</span></div>
+        <div class="kv"><span>حركات بانتظار الرفع</span><span>${pendingCount()}</span></div>
         <div class="kv"><span>عدد الزبائن / الحركات</span><span>${S.customers.size} / ${S.txns.size}</span></div>
         <button class="btn block" data-act="syncnow" style="margin-top:10px">مزامنة هلأ</button>
       </div>
+      <div class="sectiontitle">شكل التطبيق (على هاد الجوال)</div>
+      <div class="card"><div class="seg" id="theme">${[['light', '☀️ فاتح'], ['dark', '🌙 ليلي'], ['auto', 'حسب الجوال']].map(([k, l]) => `<button data-th="${k}" class="${themePref() === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       ${isMgr ? `
       <div class="sectiontitle">ربط جوال تاني</div>
       <div class="card">
@@ -866,8 +1037,9 @@
       </div>` : ''}
       <button class="btn block" data-act="lock" style="margin-top:12px">قفل التطبيق</button>
       ${isMgr ? '<button class="btn danger block" id="unlink" style="margin-top:10px">فصل هاد الجوال عن الدفتر</button>' : ''}
-      <div class="hint" style="text-align:center;margin-top:16px">دفتر نونو ماركت · نسخة 1</div>
+      <div class="hint" style="text-align:center;margin-top:16px">دفتر نونو ماركت · نسخة 2</div>
     </main>`;
+    $app.querySelectorAll('[data-th]').forEach((b) => b.onclick = () => { try { localStorage.setItem('nono-theme', b.dataset.th); } catch (e) { /* private mode */ } applyTheme(); renderSettings(); });
     if (!isMgr) return;
     document.getElementById('l-copy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(link); toast('انتسخ الرابط'); };
     document.getElementById('l-wa').onclick = () => openWhatsApp('', `رابط دفتر ${S.shop.name}:\n${link}`);
@@ -896,7 +1068,7 @@
     const rm = document.getElementById('pin-rm'); if (rm) rm.onclick = async () => { await saveSettings({ employeePin: null }); toast('انشال رمز الموظف'); renderSettings(); };
     document.getElementById('b-export').onclick = () => {
       const data = { app: 'nono-debt-book', version: 1, exported_at: nowIso(), shop: { id: S.shop.id, name: S.shop.name },
-        customers: [...S.customers.values()], txns: [...S.txns.values()] };
+        customers: [...S.customers.values()], txns: [...S.txns.values()], extras: [...S.extras.values()] };
       download(`nono-backup-${dayKey(new Date())}.json`, JSON.stringify(data), 'application/json');
     };
     const fileEl = document.getElementById('b-file');
@@ -910,15 +1082,16 @@
         for (const c of data.customers || []) if (!S.customers.has(c.id)) { S.customers.set(c.id, c); S.dirty.customers.add(c.id); nc++; }
         for (const t of data.txns || []) if (!S.txns.has(t.id) && (S.customers.has(t.customer_id))) { S.txns.set(t.id, t); S.dirty.txns.add(t.id); nt++; }
         await DB.put('customers', [...S.customers.values()]); await DB.put('txns', [...S.txns.values()]);
+        for (const x of data.extras || []) if (x && x.id && !S.extras.has(x.id)) await putExtra(x);
         await saveMeta(); invalidate(); scheduleSync();
         toast(`انضاف ${nc} زبون و${nt} حركة من النسخة`);
       } catch (e) { toast('الملف مش نسخة من الدفتر'); }
     };
     document.getElementById('unlink').onclick = async () => {
-      const pending = S.dirty.customers.size + S.dirty.txns.size;
+      const pending = pendingCount();
       if (pending && !confirm(`في ${pending} حركة لسا ما انرفعت. إذا فصلت الجوال هلأ رح تضيع. متأكد؟`)) return;
       if (!confirm('رح ينمسح الدفتر من هاد الجوال بس (بيضل محفوظ أونلاين وعلى باقي الجوالات). متأكد؟')) return;
-      await DB.clearAll(); location.hash = ''; location.reload();
+      await DB.clearAll(); await XDB.run('rows', 'readwrite', (s) => { s.clear(); }); await XDB.run('kv', 'readwrite', (s) => { s.clear(); }); location.hash = ''; location.reload();
     };
   }
 
@@ -955,7 +1128,7 @@
     openModal(`<h2>المساعد الصوتي</h2>
       <div class="hint" style="margin:0 0 6px">${preset
         ? `للزبون <b>${esc(preset.name)}</b>. احكي مثلاً: "عشرين شيكل خبز" أو "دفع خمسين"`
-        : 'احكي اسم الزبون والمبلغ، مثلاً:<br>"سجّل على أبو أحمد عشرين شيكل خبز"<br>"محمد سالم دفع خمسين"'}</div>
+        : 'احكي اسم الزبون والمبلغ، مثلاً:<br>"سجّل على أبو أحمد عشرين شيكل خبز"<br>"محمد سالم دفع خمسين"<br>"قديش على أبو أحمد؟" · "ناقص حليب وسكر"'}</div>
       ${SR ? '<button class="micbtn" id="v-mic" aria-label="احكي">🎤</button>' : '<div class="warn">المتصفح هاد ما بيدعم التعرّف على الصوت. اضغط على الخانة تحت واستعمل زر المايك 🎤 بكيبورد الجوال.</div>'}
       <div class="vstatus" id="v-status"></div>
       <div class="vheard" id="v-heard"></div>
@@ -968,6 +1141,9 @@
         texts = texts.map((t) => String(t || '').trim()).filter(Boolean);
         if (!texts.length) return;
         stopListening();
+        const cmd = NonoVoice.command ? NonoVoice.command(texts[0]) : null;
+        if (cmd && cmd.type === 'ask') return voiceAnswer(cmd.rest, presetId);
+        if (cmd && cmd.type === 'need') return needsConfirm(cmd.items);
         voiceConfirm(NonoVoice.best(texts, activeCustomers()), presetId);
       };
       m.querySelector('#v-go').onclick = () => understand([$text.value]);
@@ -976,7 +1152,8 @@
       const listen = () => {
         stopListening();
         const r = new SR(); rec = r;
-        r.lang = /iPhone|iPad|Macintosh/.test(navigator.userAgent) && !/Chrome|CriOS|Android/.test(navigator.userAgent) ? 'ar-SA' : 'ar-JO'; // Apple only knows Saudi Arabic r.interimResults = true; r.maxAlternatives = 4; r.continuous = false;
+        r.lang = /iPhone|iPad|Macintosh/.test(navigator.userAgent) && !/Chrome|CriOS|Android/.test(navigator.userAgent) ? 'ar-SA' : 'ar-JO'; // Apple only knows Saudi Arabic
+        r.interimResults = true; r.maxAlternatives = 4; r.continuous = false;
         let finalTexts = null;
         r.onstart = () => { $mic.classList.add('on'); $st.textContent = 'عم بسمعك… احكي هلأ'; };
         r.onresult = (e) => {
@@ -1082,12 +1259,299 @@
         await saveTxn(t);
         closeModal(); render();
         const said = `${st.kind === 'debt' ? 'سجّلت' : 'استلمت'} ${fmt(v)} شيكل ${st.kind === 'debt' ? 'على' : 'من'} ${c.name}`;
-        toast(`انحفظ: ${said}`, 3000);
+        toast(`انحفظ: ${said}`, 6000, undoAction(t));
         speak(`تمام. ${said}. رصيده صار ${fmt(balanceOf(c.id))}`);
         if (c.phone) offerReceipt(c, t);
       };
       paint();
     });
+  }
+
+  // ---------- small shared pieces ----------
+  function avatar(c) {
+    const words = c.name.trim().split(/\s+/);
+    const w = /^(ابو|أبو|ام|أم)$/.test(words[0]) && words[1] ? words[1] : words[0];
+    let h = 0; for (const ch of c.name) h = (h * 31 + ch.charCodeAt(0)) % 360;
+    return `<div class="avatar" style="background:hsl(${h} 42% 38%)" aria-hidden="true">${esc([...w][0] || '؟')}</div>`;
+  }
+  function homeAlerts() {
+    const due = collectList().now, exp = extrasOf('expiry').filter((x) => dayDiff(x.data.date) <= 7), needs = extrasOf('need').filter((x) => !x.data.done);
+    const box = (act, tab, icon, big, small) => `<button class="alert" data-act="${act}" data-tab="${tab}"><span>${icon}</span><b>${big}</b><small>${small}</small></button>`;
+    const out = [];
+    if (due.length) out.push(box('collect', '', '🔔', `${due.length} للمطالبة`, `${fmt(due.reduce((s, r) => s + r.b, 0))} ${CUR}`));
+    if (exp.length) out.push(box('shop', 'expiry', '⏳', `${exp.length} قرب يخلص`, 'تاريخ الصلاحية'));
+    if (needs.length) out.push(box('shop', 'needs', '🛒', `${needs.length} نواقص`, 'لازم تنجاب'));
+    return out.length ? `<div class="alerts">${out.join('')}</div>` : '';
+  }
+  // Undo right after saving. Same rule as voiding: managers only, and the entry stays crossed out in the log.
+  function undoAction(t) {
+    if (S.role !== 'manager') return null;
+    return { label: 'تراجع', run: async () => {
+      if (t.voided) return;
+      Object.assign(t, { voided: true, void_reason: 'تراجع مباشر', voided_by: S.device.userName, voided_at: nowIso() });
+      await saveTxn(t); closeModal(); render(); toast('انلغت الحركة');
+    } };
+  }
+  function trustHtml(id) {
+    const t = trustOf(id);
+    return t ? `<div class="trust ${t.cls}">${t.label}${t.why ? `<small>${esc(t.why)}</small>` : ''}</div>` : '';
+  }
+
+  // Tap an item to add its price and name to the debt being written.
+  function quickItems(box, amtEl, noteEl, after) {
+    const items = extrasOf('item').sort((a, b) => a.data.name.localeCompare(b.data.name, 'ar'));
+    const cart = new Map(); let text = '';
+    const strip = () => { if (text && noteEl.value.includes(text)) noteEl.value = noteEl.value.replace(text, '').replace(/^[،\s]+|[،\s]+$/g, ''); };
+    const paint = () => {
+      box.innerHTML = items.map((x) => `<button type="button" class="chip ${cart.has(x.id) ? 'on' : ''}" data-i="${x.id}">${esc(x.data.name)} <span class="num">${fmt(x.data.price)}</span>${cart.has(x.id) ? ` ×${cart.get(x.id)}` : ''}</button>`).join('')
+        + (cart.size ? '<button type="button" class="chip" data-clear>✕ مسح</button>' : '')
+        + (items.length ? '' : '<span class="hint" style="margin:0">نصيحة: ضيف أصنافك وأسعارها من "المحل" وبتصير تسجّل الدين بكبسة.</span>');
+      box.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => change(b.dataset.i));
+      const cl = box.querySelector('[data-clear]'); if (cl) cl.onclick = () => change(null);
+    };
+    const total = () => [...cart].reduce((s, [id, n]) => s + n * cents(S.extras.get(id).data.price), 0);
+    const change = (id) => {
+      const typed = cents(parseAmount(amtEl.value) || 0) - total();
+      strip();
+      if (id) cart.set(id, (cart.get(id) || 0) + 1); else cart.clear();
+      const sum = Math.max(0, typed) + total();
+      amtEl.value = sum ? String(fromCents(sum)) : '';
+      text = [...cart].map(([k, n]) => S.extras.get(k).data.name + (n > 1 ? ` ×${n}` : '')).join('، ');
+      if (text) noteEl.value = noteEl.value ? `${noteEl.value}، ${text}` : text;
+      paint(); after();
+    };
+    paint();
+  }
+
+  // ---------- payment promises ----------
+  function promiseCard(c) {
+    const p = promiseOf(c.id); if (!p) return '';
+    const late = p.data.date < todayKey();
+    return `<div class="card promise ${late ? 'late' : ''}"><div><b>${late ? '⏰ فات موعد الدفع' : '🤝 موعد الدفع'}: ${whenText(p.data.date)}</b>
+      <div class="hint" style="margin:3px 0 0"><span class="num">${p.data.date}</span>${p.data.amount ? ` · ${money(p.data.amount)}` : ''}${p.data.note ? ' · ' + esc(p.data.note) : ''}</div></div>
+      <button class="btn small" data-act="promise">تعديل</button></div>`;
+  }
+  function promiseForm(id) {
+    const c = S.customers.get(id), old = promiseOf(id);
+    const nm = new Date(); nm.setDate(1); nm.setMonth(nm.getMonth() + 1);
+    const quick = [[addDays(1), 'بكرة'], [addDays(3), 'بعد 3 أيام'], [addDays(7), 'بعد أسبوع'], [dayKey(nm), 'أول الشهر']];
+    openModal(`<h2>موعد دفع: ${esc(c.name)}</h2>
+      <div class="hint" style="margin:0 0 10px">إيمتى وعد يدفع؟ بيطلعلك بصفحة "المطالبة" بهاد اليوم.</div>
+      <div class="chips wrap">${quick.map(([d, l]) => `<button class="chip" data-d="${d}">${l}</button>`).join('')}</div>
+      <label class="field"><span>التاريخ</span><input class="input" type="date" id="p-date" min="${todayKey()}" value="${old ? old.data.date : addDays(7)}"></label>
+      <label class="field"><span>كم وعد يدفع؟ (اختياري)</span><input class="input" id="p-amt" inputmode="decimal" dir="ltr" value="${old && old.data.amount ? esc(old.data.amount) : ''}"></label>
+      <label class="field"><span>ملاحظة (اختياري)</span><input class="input" id="p-note" value="${old ? esc(old.data.note || '') : ''}" placeholder="مثلاً: بس ينزل الراتب"></label>
+      <div class="error" id="p-err"></div>
+      <div class="row2"><button class="btn" data-close>إلغاء</button>${old ? '<button class="btn danger" id="p-del">شيل الموعد</button>' : ''}<button class="btn primary" id="p-save">حفظ</button></div>`, (m) => {
+      const $d = m.querySelector('#p-date');
+      const mark = () => m.querySelectorAll('[data-d]').forEach((b) => b.classList.toggle('on', b.dataset.d === $d.value));
+      m.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { $d.value = b.dataset.d; mark(); });
+      $d.onchange = mark; mark();
+      m.querySelector('[data-close]').onclick = closeModal;
+      const del = m.querySelector('#p-del'); if (del) del.onclick = async () => { await dropExtra(old); closeModal(); render(); toast('انشال الموعد'); };
+      m.querySelector('#p-save').onclick = async () => {
+        if (!$d.value) return (m.querySelector('#p-err').textContent = 'اختار التاريخ');
+        const raw = m.querySelector('#p-amt').value.trim(), v = raw ? parseAmount(raw) : null;
+        if (raw && !(v > 0)) return (m.querySelector('#p-err').textContent = 'المبلغ لازم يكون رقم');
+        // a new promise replaces the old one; created_at restarts so only payments from now on count
+        await saveExtra('promise', { customer_id: id, date: $d.value, amount: v, note: m.querySelector('#p-note').value.trim() || null, created_at: nowIso() }, derived().promise.get(id));
+        closeModal(); render(); toast(`انحفظ الموعد: ${whenText($d.value)}`);
+      };
+    });
+  }
+  const markContact = (id, how) => saveExtra('contact', { customer_id: id, at: nowIso(), how }, derived().contact.get(id));
+
+  // --- who to ask today
+  function renderCollect() {
+    currentView = { name: 'collect', live: true };
+    const { now, done, later } = collectList(), d = derived();
+    const reason = (r) => r.p ? (r.p.data.date < todayKey() ? `⏰ وعد يدفع ${whenText(r.p.data.date)}` : r.p.data.date === todayKey() ? '🤝 موعده اليوم' : `🤝 موعده ${whenText(r.p.data.date)}`) + (r.p.data.amount ? ` (${fmt(r.p.data.amount)} ${CUR})` : '') : `ما دفع من ${r.late} يوم`;
+    const item = (r, mode) => { const k = d.contact.get(r.c.id);
+      return `<div class="citem"><div class="row" data-cust="${r.c.id}">${avatar(r.c)}<div class="main"><div class="title">${esc(r.c.name)}</div>
+        <div class="sub">${reason(r)}${k ? ` · آخر تذكير ${whenText(dayKey(k.data.at))}` : ''}</div></div><div class="amt owe">${money(r.b)}</div></div>
+        ${mode === 'later' ? '' : `<div class="cbtns"><button data-act="addpay" data-id="${r.c.id}">💵 دفع</button><button data-act="promise" data-id="${r.c.id}">🤝 موعد</button>
+        ${r.c.phone ? `<button data-act="remind" data-id="${r.c.id}">💬 واتساب</button>` : ''}${mode === 'now' ? `<button data-spoke="${r.c.id}">✓ حكيت معه</button>` : ''}</div>`}</div>`; };
+    const sec = (t, rows, mode) => rows.length ? `<div class="sectiontitle">${t} (${rows.length})</div><div class="list">${rows.slice(0, 100).map((r) => item(r, mode)).join('')}</div>` : '';
+    $app.innerHTML = `${topbar('مين أطالب اليوم؟')}<main>
+      <div class="stat big" style="margin-bottom:12px"><div class="label">${now.length ? `${now.length} زبون لازم تحكي معهم` : 'خلصت، ما في حدا تطالبه هلأ 👌'}</div><div class="value">${money(now.reduce((s, r) => s + r.b, 0))}</div></div>
+      ${sec('اليوم', now, 'now')}${sec('حكيت معهم اليوم', done, 'done')}${sec('مواعيد جاية', later, 'later')}
+      <div class="hint" style="margin:14px 4px">بيطلع هون كل زبون إجا موعد دفعه، أو ما دفع من ${settings().reminderDays} يوم. بتقدر تغيّر عدد الأيام من الإعدادات.</div>
+      <div style="height:100px"></div></main>${navbar('collect')}`;
+    $app.querySelectorAll('[data-spoke]').forEach((b) => b.onclick = async () => { await markContact(b.dataset.spoke, 'spoke'); render(); });
+  }
+
+  // --- the shop: missing goods, expiry dates, quick items, cash drawer
+  let cashDayKey = null;
+  function renderShop(tab) {
+    currentView = { name: 'shop', tab, live: true };
+    const isMgr = S.role === 'manager';
+    let body = '';
+    if (tab === 'needs') {
+      const rows = extrasOf('need').sort((a, b) => (a.data.done ? 1 : 0) - (b.data.done ? 1 : 0) || (a.data.created_at < b.data.created_at ? 1 : -1));
+      body = `<form class="addrow" id="f-need"><input class="input" id="n-name" placeholder="شو ناقص؟ مثلاً: حليب" autocomplete="off"><input class="input qty" id="n-qty" placeholder="الكمية" autocomplete="off"><button class="btn primary">+</button></form>
+        <div class="list">${rows.length ? rows.map((x) => `<div class="txn ${x.data.done ? 'gone' : ''}"><button class="check" data-done="${x.id}" aria-label="انجاب">${x.data.done ? '✓' : ''}</button><div class="main"><div class="kind">${esc(x.data.name)}</div>${x.data.qty ? `<div class="meta">${esc(x.data.qty)}</div>` : ''}</div><button class="x" data-del="${x.id}" aria-label="حذف">✕</button></div>`).join('')
+          : '<div class="empty">ما في نواقص. اكتب فوق، أو احكي للمساعد 🎤: "ناقص حليب وسكر"</div>'}</div>
+        ${rows.length ? `<div class="actions" style="margin-top:12px"><button class="btn pay" id="n-wa">ابعت القائمة واتساب</button><button class="btn" id="n-clear">شيل اللي انجاب</button></div>` : ''}`;
+    } else if (tab === 'expiry') {
+      const rows = extrasOf('expiry').sort((a, b) => a.data.date.localeCompare(b.data.date));
+      body = `<form class="card" id="f-exp"><label class="field"><span>الصنف</span><input class="input" id="e-name" placeholder="مثلاً: لبن 1 كيلو" autocomplete="off"></label>
+        <label class="field"><span>تاريخ الانتهاء</span><input class="input" type="date" id="e-date"></label><button class="btn primary block">ضيف</button></form>
+        <div class="list">${rows.length ? rows.map((x) => { const n = dayDiff(x.data.date);
+          return `<div class="txn"><div class="main"><div class="kind">${esc(x.data.name)}</div><div class="meta"><span class="num">${x.data.date}</span></div></div><span class="badge ${n < 0 ? '' : n <= 7 ? 'soon' : 'gray'}">${n < 0 ? `منتهي ${whenText(x.data.date)}` : n === 0 ? 'بينتهي اليوم' : `باقي ${n} يوم`}</span><button class="x" data-del="${x.id}" aria-label="حذف">✕</button></div>`; }).join('')
+          : '<div class="empty">سجّل الأصناف اللي إلها تاريخ، والتطبيق بينبهك قبل أسبوع.</div>'}</div>`;
+    } else if (tab === 'items') {
+      const rows = extrasOf('item').sort((a, b) => a.data.name.localeCompare(b.data.name, 'ar'));
+      body = `${isMgr ? '<form class="addrow" id="f-item"><input class="input" id="i-name" placeholder="الصنف، مثلاً: ربطة خبز" autocomplete="off"><input class="input qty" id="i-price" inputmode="decimal" placeholder="السعر" autocomplete="off"><button class="btn primary">+</button></form>' : ''}
+        <div class="list">${rows.length ? rows.map((x) => `<div class="txn"><div class="main"><div class="kind">${esc(x.data.name)}</div></div><div class="amt">${money(x.data.price)}</div>${isMgr ? `<button class="x" data-del="${x.id}" aria-label="حذف">✕</button>` : ''}</div>`).join('')
+          : '<div class="empty">ضيف أكتر الأصناف اللي بينباعوا دين مع أسعارهم. لما تسجّل دين بتكبس على الصنف وبينحسب لحاله.</div>'}</div>
+        <div class="hint" style="margin:10px 4px">لتغيير سعر صنف: اكتبه من جديد بنفس الاسم وبالسعر الجديد.</div>`;
+    } else {
+      const day = cashDayKey || todayKey(), k = cashDay(day);
+      const names = { open: 'بداية الدرج', sale: 'بيع كاش', out: 'مصروف', count: 'عدّ الدرج' };
+      const line = (l, v, cls, sign) => `<div class="kv"><span>${l}</span><b class="${cls || ''}">${money(fromCents(v), sign)}</b></div>`;
+      body = `<input class="input" type="date" id="k-day" max="${todayKey()}" value="${day}" style="margin-bottom:12px">
+        <div class="card">${line('بداية الدرج', k.open)}${line('بيع كاش', k.sales, 'credit', '+')}${line('تحصيل ديون (لحاله من الدفتر)', k.collected, 'credit', '+')}${line('مصاريف', k.out, 'owe', '−')}
+          <div class="kv total"><span>المفروض بالدرج</span><b>${money(fromCents(k.expected))}</b></div>
+          ${k.counted == null ? '' : `${line('اللي عدّيته', k.counted)}<div class="kv"><span>الفرق</span><b class="${k.diff < 0 ? 'owe' : 'credit'}">${k.diff === 0 ? 'مزبوط 👌' : `${k.diff < 0 ? 'ناقص' : 'زايد'} ${money(fromCents(Math.abs(k.diff)))}`}</b></div>`}</div>
+        <div class="actions four">${[['open', 'بداية الدرج'], ['sale', '+ بيع كاش'], ['out', '− مصروف'], ['count', 'عدّ وسكّر']].map(([d, l]) => `<button class="btn" data-cash="${d}">${l}</button>`).join('')}</div>
+        <div class="list">${k.rows.length ? k.rows.map((x) => `<div class="txn"><div class="main"><div class="kind">${names[x.data.dir] || ''}${x.data.note ? ' · ' + esc(x.data.note) : ''}</div><div class="meta">${fmtDate(x.data.created_at).slice(11)} · ${esc(x.data.by || '')}</div></div><div class="amt ${x.data.dir === 'out' ? 'owe' : ''}">${money(x.data.amount)}</div>${isMgr ? `<button class="x" data-del="${x.id}" aria-label="حذف">✕</button>` : ''}</div>`).join('') : '<div class="empty">ما في حركات صندوق بهاليوم</div>'}</div>`;
+    }
+    $app.innerHTML = `${topbar('المحل')}<main>
+      <div class="tabs">${[['needs', 'النواقص'], ['expiry', 'الصلاحيات'], ['cash', 'الصندوق'], ['items', 'الأصناف']].map(([k, l]) => `<button data-st="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${body}<div style="height:100px"></div></main>${navbar('shop')}`;
+    const el = (id) => document.getElementById(id);
+    const again = (focus) => { renderShop(tab); if (focus) el(focus).focus(); };
+    $app.querySelectorAll('[data-st]').forEach((b) => b.onclick = () => { renderShop(b.dataset.st); history.replaceState(currentView, ''); });
+    $app.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {
+      const x = S.extras.get(b.dataset.del); await dropExtra(x); again();
+      toast('انحذف', 5000, { label: 'تراجع', run: async () => { await putExtra(Object.assign({}, x, { updated_at: nowIso() })); render(); } });
+    });
+    $app.querySelectorAll('[data-done]').forEach((b) => b.onclick = async () => { const x = S.extras.get(b.dataset.done); await saveExtra('need', { done: !x.data.done }, x); again(); });
+    $app.querySelectorAll('[data-cash]').forEach((b) => b.onclick = () => cashForm(b.dataset.cash, cashDayKey || todayKey()));
+    const form = (id, fn) => { const f = el(id); if (f) f.onsubmit = (e) => { e.preventDefault(); fn(); }; };
+    form('f-need', async () => { const n = el('n-name').value.trim(); if (!n) return; await saveExtra('need', { name: n.slice(0, 120), qty: el('n-qty').value.trim().slice(0, 40) || null, done: false }); again('n-name'); });
+    form('f-exp', async () => { const n = el('e-name').value.trim(), d = el('e-date').value; if (!n || !d) return toast('اكتب الصنف والتاريخ'); await saveExtra('expiry', { name: n.slice(0, 120), date: d }); again('e-name'); });
+    form('f-item', async () => {
+      const n = el('i-name').value.trim().slice(0, 80), v = parseAmount(el('i-price').value);
+      if (!n || !(v > 0)) return toast('اكتب الصنف والسعر');
+      await saveExtra('item', { name: n, price: v }, extrasOf('item').find((x) => normName(x.data.name) === normName(n))); again('i-name');
+    });
+    if (el('n-wa')) el('n-wa').onclick = () => { const left = extrasOf('need').filter((x) => !x.data.done); if (!left.length) return toast('كل شي انجاب');
+      openWhatsApp('', `نواقص ${S.shop.name}:\n${left.map((x) => `- ${x.data.name}${x.data.qty ? ` (${x.data.qty})` : ''}`).join('\n')}`); };
+    if (el('n-clear')) el('n-clear').onclick = async () => { for (const x of extrasOf('need').filter((y) => y.data.done)) await dropExtra(x); again(); };
+    if (el('k-day')) el('k-day').onchange = () => { cashDayKey = el('k-day').value === todayKey() ? null : el('k-day').value || null; el('k-day').blur(); again(); };
+  }
+  function cashForm(dir, day) {
+    const t = { open: 'كم في بالدرج أول اليوم؟', sale: 'بيع كاش', out: 'مصروف من الدرج', count: 'عدّ الدرج: كم فيه هلأ؟' };
+    openModal(`<h2>${t[dir]}</h2><label class="field"><input class="input money" id="k-amt" inputmode="decimal" placeholder="0"></label>
+      ${dir === 'sale' || dir === 'out' ? `<label class="field"><span>ملاحظة (اختياري)</span><input class="input" id="k-note" placeholder="${dir === 'out' ? 'مثلاً: كهربا، بضاعة' : ''}"></label>` : ''}
+      <div class="error" id="k-err"></div><div class="row2"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="k-save">حفظ</button></div>`, (m) => {
+      const $a = m.querySelector('#k-amt'); setTimeout(() => $a.focus(), 50);
+      m.querySelector('[data-close]').onclick = closeModal;
+      m.querySelector('#k-save').onclick = async () => {
+        const v = $a.value.trim() ? parseAmount($a.value) : NaN;
+        if (!(v > 0 || (v === 0 && (dir === 'open' || dir === 'count')))) return (m.querySelector('#k-err').textContent = 'اكتب المبلغ');
+        const n = m.querySelector('#k-note');
+        await saveExtra('cash', { day, dir, amount: v, note: (n && n.value.trim()) || null }); closeModal(); render(); toast('انحفظ');
+      };
+    });
+  }
+
+  // Last 14 days: new debt next to what was collected
+  function trendChart() {
+    const days = Array.from({ length: 14 }, (_, i) => addDays(i - 13)), map = new Map(days.map((k) => [k, { d: 0, p: 0 }]));
+    for (const t of S.txns.values()) { if (t.voided) continue; const x = map.get(dayKey(t.occurred_at)); if (!x) continue; if (t.kind === 'debt') x.d += cents(t.amount); if (t.kind === 'payment') x.p += cents(t.amount); }
+    const max = Math.max(...[...map.values()].map((x) => Math.max(x.d, x.p)));
+    if (!max) return '';
+    const h = (v) => (v ? Math.max(3, Math.round((v / max) * 100)) : 0);
+    return `<div class="card"><div class="legend"><b>آخر 14 يوم</b><span><i class="ld"></i>دين جديد</span><span><i class="lp"></i>تحصيل</span></div>
+      <div class="chart">${days.map((k) => { const x = map.get(k); return `<div class="cd" title="${k}: دين ${fmt(fromCents(x.d))}، تحصيل ${fmt(fromCents(x.p))}"><div class="bars"><i class="ld" style="height:${h(x.d)}%"></i><i class="lp" style="height:${h(x.p)}%"></i></div><small>${Number(k.slice(8))}</small></div>`; }).join('')}</div>
+      <div class="hint" style="margin:6px 0 0">أعلى يوم: ${money(fromCents(max))}</div></div>`;
+  }
+
+  // ---------- statement as a picture ----------
+  function statementCanvas(c) {
+    const list = (derived().byCust.get(c.id) || []).filter((t) => !t.voided);
+    let run = 0; const runs = list.map((t) => (run += KIND[t.kind].sign * cents(t.amount)));
+    const from = Math.max(0, list.length - 18), rows = list.slice(from), b = balanceOf(c.id);
+    const W = 1080, RH = 84, top = 430, H = top + 70 + Math.max(1, rows.length) * RH + (from ? RH : 0) + 130;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const x = cv.getContext('2d'), font = (n, w) => { x.font = `${w || 400} ${n}px "Segoe UI", Tahoma, "Noto Sans Arabic", system-ui, sans-serif`; };
+    const text = (s, px, py, color, align, dir, max) => { x.fillStyle = color; x.textAlign = align; x.direction = dir || 'rtl';
+      s = String(s); if (max && x.measureText(s).width > max) { while (s.length > 1 && x.measureText(s + '…').width > max) s = s.slice(0, -1); s += '…'; } x.fillText(s, px, py); };
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#0f766e'; x.fillRect(0, 0, W, 170);
+    font(52, 700); text(S.shop.name, W - 50, 80, '#fff', 'right', 'rtl', 700);
+    font(32); text('كشف حساب', W - 50, 134, '#d5efec', 'right'); text(todayKey(), 50, 134, '#d5efec', 'left', 'ltr');
+    font(44, 700); text(c.name, W - 50, 240, '#1f2933', 'right', 'rtl', W - 100);
+    x.fillStyle = b > 0 ? '#fff7ed' : '#f0fdf4'; x.fillRect(50, 275, W - 100, 120);
+    font(36); text(b < 0 ? 'رصيدك عندنا' : 'الرصيد المطلوب', W - 80, 348, '#6b7680', 'right');
+    font(60, 800); text(`${fmt(Math.abs(b))} ${CUR}`, 80, 356, b > 0 ? '#c2410c' : '#15803d', 'left', 'ltr');
+    font(28, 600); let y = top + 40;
+    text('التاريخ', W - 50, y, '#6b7680', 'right'); text('البيان', W - 260, y, '#6b7680', 'right'); text('المبلغ', 330, y, '#6b7680', 'center'); text('الرصيد', 50, y, '#6b7680', 'left');
+    y += 30;
+    const line = () => { x.fillStyle = '#e3e8e6'; x.fillRect(50, y, W - 100, 2); };
+    line();
+    if (from) { font(30); text('رصيد سابق', W - 260, y + 53, '#1f2933', 'right'); text(fmt(fromCents(runs[from - 1])), 50, y + 53, '#1f2933', 'left', 'ltr'); y += RH; line(); }
+    if (!rows.length) { font(30); text('ما في حركات', W / 2, y + 53, '#6b7680', 'center'); }
+    rows.forEach((t, i) => {
+      const plus = KIND[t.kind].sign > 0; font(28);
+      text(dayKey(t.occurred_at), W - 50, y + 53, '#1f2933', 'right', 'ltr');
+      text(KIND[t.kind].label + (t.note ? ` · ${t.note}` : ''), W - 260, y + 53, '#1f2933', 'right', 'rtl', 390);
+      font(30, 700); text(`${plus ? '+' : '−'}${fmt(t.amount)}`, 330, y + 53, plus ? '#c2410c' : '#15803d', 'center', 'ltr');
+      font(30); text(fmt(fromCents(runs[from + i])), 50, y + 53, '#1f2933', 'left', 'ltr');
+      y += RH; line();
+    });
+    font(28); text(`شكراً لتعاملك مع ${S.shop.name}`, W / 2, H - 45, '#6b7680', 'center', 'rtl', W - 100);
+    return cv;
+  }
+  function shareStatementImage(c) {
+    statementCanvas(c).toBlob(async (blob) => {
+      if (!blob) return toast('ما زبطت الصورة، جرّب كمان مرة');
+      const name = `statement-${todayKey()}.png`, file = new File([blob], name, { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+      }
+      download(name, blob, 'image/png'); toast('نزلت الصورة على الجوال');
+    }, 'image/png');
+  }
+
+  // ---------- voice: questions and missing goods ----------
+  function voiceAnswer(rest, presetId) {
+    const p = NonoVoice.best([rest], activeCustomers()) || { candidates: [] };
+    const ids = p.candidates.length ? p.candidates.filter((x) => x.score >= p.candidates[0].score - 0.05).map((x) => x.id) : presetId ? [presetId] : [];
+    const say = (id) => { const c = S.customers.get(id), b = balanceOf(id); return b > 0 ? `على ${c.name} ${fmt(b)} شيكل` : b < 0 ? `${c.name} إله عندك ${fmt(-b)} شيكل` : `${c.name} حسابه صافي`; };
+    openModal(`<h2>${ids.length ? 'الجواب' : 'ما عرفت مين الزبون'}</h2>
+      ${ids.length ? `<div class="list">${ids.map((id) => { const c = S.customers.get(id), b = balanceOf(id); return `<div class="row" data-open="${id}">${avatar(c)}<div class="main"><div class="title">${esc(c.name)}</div><div class="sub">${b < 0 ? 'إله عندك' : b > 0 ? 'عليه' : 'حسابه صافي'}</div></div><div class="amt ${b > 0 ? 'owe' : 'credit'}">${money(Math.abs(b))}</div></div>`; }).join('')}</div>` : `<div class="warn">سمعت: «${esc(rest)}». جرّب احكي الاسم متل ما هو بالدفتر.</div>`}
+      <div class="row2" style="margin-top:12px"><button class="btn" data-close>إغلاق</button><button class="btn primary" id="a-again">🎤 سؤال تاني</button></div>`, (m) => {
+      m.querySelector('[data-close]').onclick = closeModal;
+      m.querySelector('#a-again').onclick = () => voiceModal(presetId);
+      m.querySelectorAll('[data-open]').forEach((r) => r.onclick = () => { closeModal(); go('customer', { id: r.dataset.open }); });
+    });
+    if (ids.length === 1) speak(say(ids[0]));
+  }
+  function needsConfirm(items) {
+    openModal(`<h2>أضيفهم للنواقص؟</h2><label class="field"><span>كل صنف بسطر</span><textarea class="input" id="nd" rows="${Math.min(8, items.length + 1)}">${esc(items.join('\n'))}</textarea></label>
+      <div class="row2"><button class="btn" data-close>إلغاء</button><button class="btn primary" id="nd-save">ضيف</button></div>`, (m) => {
+      m.querySelector('[data-close]').onclick = closeModal;
+      m.querySelector('#nd-save').onclick = async () => {
+        const list = m.querySelector('#nd').value.split('\n').map((s) => s.trim()).filter(Boolean);
+        for (const n of list) await saveExtra('need', { name: n.slice(0, 120), qty: null, done: false });
+        closeModal(); render(); toast(`انضاف ${list.length} للنواقص`);
+      };
+    });
+  }
+
+  // Shown once per phone after the update
+  function whatsNew() {
+    try { if (localStorage.getItem('nono-news') === '2') return; localStorage.setItem('nono-news', '2'); } catch (e) { return; }
+    if ($modal.firstChild) return;
+    openModal(`<h2>شو الجديد بالدفتر؟</h2><div class="card news">
+      <p>🔔 <b>المطالبة:</b> مين لازم تطالبه اليوم، ومواعيد الدفع اللي وعدوك فيها.</p>
+      <p>🏪 <b>المحل:</b> النواقص، تواريخ الصلاحية، صندوق اليوم، والأصناف السريعة.</p>
+      <p>🖼 <b>كشف حساب كصورة</b> مرتبة بتبعتها للزبون.</p>
+      <p>🎤 <b>المساعد</b> صار يجاوبك: "قديش على أبو أحمد؟" وبيضيف نواقص: "ناقص حليب وسكر".</p>
+      <p>🌙 <b>وضع ليلي</b> من الإعدادات.</p></div><button class="btn primary block" data-close>يلا</button>`, (m) => { m.querySelector('[data-close]').onclick = closeModal; });
   }
 
   // ---------- global clicks ----------
@@ -1096,7 +1560,7 @@
     if (row && $app.contains(row)) return go('customer', { id: row.dataset.cust });
     const a = e.target.closest('[data-act]'); if (!a) return;
     const v = currentView || {};
-    const c = v.id && S.customers.get(v.id);
+    const c = S.customers.get(a.dataset.id || v.id);
     switch (a.dataset.act) {
       case 'back': history.back(); break;
       case 'reports': go('reports', { tab: 'debtors' }); break;
@@ -1111,7 +1575,11 @@
       case 'opening': txnForm(c.id, 'opening'); break;
       case 'adjust': txnForm(c.id, 'adjust'); break;
       case 'statement': statementModal(c); break;
-      case 'remind': openWhatsApp(c.phone, reminderText(c)); break;
+      case 'remind': markContact(c.id, 'whatsapp'); openWhatsApp(c.phone, reminderText(c)); break;
+      case 'promise': promiseForm(c.id); break;
+      case 'home': homeSearch = ''; go('home'); break;
+      case 'collect': go('collect'); break;
+      case 'shop': go('shop', { tab: a.dataset.tab || 'needs' }); break;
       case 'csv': exportCsv(); break;
       case 'lock': S.role = null; currentView = { name: 'home' }; history.replaceState(currentView, ''); render(); break;
     }
@@ -1124,7 +1592,7 @@
   setInterval(() => { if (!document.hidden) syncNow(); }, 30000);
 
   (async function start() {
-    try { await DB.open(); await loadAll(); }
+    try { await DB.open(); await XDB.open(); await loadAll(); }
     catch (e) { $app.innerHTML = '<div class="boot">المتصفح ما بيسمح بالتخزين. جرّب Chrome.</div>'; return; }
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -1134,5 +1602,5 @@
   })();
 
   // exposed for automated checks only
-  window.__nono = { S, derived, agingOf, balanceOf, waNumber, parseAmount, normName };
+  window.__nono = { S, derived, agingOf, balanceOf, waNumber, parseAmount, normName, promiseOf, trustOf, collectList, cashDay, statementCanvas };
 })();
