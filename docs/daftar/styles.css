@@ -245,3 +245,6 @@ input[type="date"], input[type="datetime-local"] { min-width: 0; }
 @keyframes look { from { opacity: 1; } to { opacity: .55; } }
 @media (prefers-reduced-motion: reduce) { .looking img { animation: none; } }
 .steps { margin: 0 0 14px; padding-inline-start: 22px; } .steps li { margin-bottom: 10px; }
+
+.pick { margin: -4px 0 12px; }
+.checkline { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 8px; font-weight: 600; } .checkline input { width: 22px; height: 22px; accent-color: var(--brand); }
