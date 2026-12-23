@@ -1,5 +1,5 @@
 // Offline shell: the app files are cached so it opens with no internet.
-const CACHE = 'nono-v4';
+const CACHE = 'nono-v5';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'voice.js', 'config.js', 'manifest.webmanifest', 'fonts/cairo-arabic.woff2', 'fonts/cairo-latin.woff2', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

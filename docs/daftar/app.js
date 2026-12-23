@@ -44,6 +44,7 @@
     cart: '<path d="m2.05 2.05 1.099-.028a1 1 0 0 1 1.008.815l2.69 14.347A1 1 0 0 0 7.83 18H18"/><path d="M4.563 5h16.435a1 1 0 0 1 .981 1.204l-1.026 6.226A2 2 0 0 1 18.962 14H6.25"/><circle cx="18" cy="20" r="2"/><circle cx="8" cy="20" r="2"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
     moon: '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
+    camera: '<path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/>',
     image: '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
     sync: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
     lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
@@ -1156,6 +1157,11 @@
         <div class="hint">{الاسم} و{المحل} و{الرصيد} بيتبدّلوا لحالهم.</div>
         <button class="btn primary block" id="st-save">حفظ</button>
       </div>
+      <div class="sectiontitle">${ic('camera')} التعرف على المنتجات بالصورة</div>
+      <div class="card">
+        <div class="hint" style="margin:0 0 10px">${st.photoAi ? 'مفعّل على كل جوالات المحل. لتغيير المفتاح، حط مفتاح جديد.' : 'مش مفعّل لسا. بدون تفعيل، التطبيق بيعرف بس المنتجات اللي باركودها ظاهر بالصورة.'}</div>
+        <button class="btn block" id="ai-setup">${ic('camera')} ${st.photoAi ? 'غيّر المفتاح' : 'فعّل التعرف'}</button>
+      </div>
       <div class="sectiontitle">${ic('key')} الرموز</div>
       <div class="card">
         <label class="field"><span>رمز مدير جديد</span><input class="input" id="pin-m" inputmode="numeric" type="password" maxlength="6"></label>
@@ -1178,6 +1184,7 @@
     if (!isMgr) return;
     document.getElementById('l-copy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(link); toast('انتسخ الرابط'); };
     document.getElementById('l-wa').onclick = () => openWhatsApp('', `رابط دفتر ${S.shop.name}:\n${link}`);
+    document.getElementById('ai-setup').onclick = photoSetup;
     document.getElementById('st-save').onclick = async () => {
       const name = document.getElementById('st-name').value.trim();
       const lim = parseAmount(document.getElementById('st-limit').value);
@@ -1438,7 +1445,7 @@
     const cart = new Map(); let text = '';
     const strip = () => { if (text && noteEl.value.includes(text)) noteEl.value = noteEl.value.replace(text, '').replace(/^[،\s]+|[،\s]+$/g, ''); };
     const paint = () => {
-      box.innerHTML = items.map((x) => `<button type="button" class="chip ${cart.has(x.id) ? 'on' : ''}" data-i="${x.id}">${esc(x.data.name)} <span class="num">${fmt(x.data.price)}</span>${cart.has(x.id) ? ` ×${cart.get(x.id)}` : ''}</button>`).join('')
+      box.innerHTML = items.map((x) => `<button type="button" class="chip ${cart.has(x.id) ? 'on' : ''}" data-i="${x.id}">${x.data.img ? `<img src="${esc(x.data.img)}" alt="">` : ''}${esc(x.data.name)} <span class="num">${fmt(x.data.price)}</span>${cart.has(x.id) ? ` ×${cart.get(x.id)}` : ''}</button>`).join('')
         + (cart.size ? '<button type="button" class="chip" data-clear>مسح</button>' : '')
         + (items.length ? '' : '<span class="hint" style="margin:0">نصيحة: ضيف أصنافك وأسعارها من "المحل" وبتصير تسجّل الدين بكبسة.</span>');
       box.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => change(b.dataset.i));
@@ -1535,10 +1542,10 @@
           : '<div class="empty">سجّل الأصناف اللي إلها تاريخ، والتطبيق بينبهك قبل أسبوع.</div>'}</div>`;
     } else if (tab === 'items') {
       const rows = extrasOf('item').sort((a, b) => a.data.name.localeCompare(b.data.name, 'ar'));
-      body = `${isMgr ? `<form class="addrow" id="f-item"><input class="input" id="i-name" placeholder="الصنف، مثلاً: ربطة خبز" autocomplete="off"><input class="input qty" id="i-price" inputmode="decimal" placeholder="السعر" autocomplete="off"><button class="btn primary" aria-label="ضيف">${ic('plus')}</button></form>` : ''}
-        <div class="list">${rows.length ? rows.map((x) => `<div class="txn"><div class="main"><div class="kind">${esc(x.data.name)}</div></div><div class="amt">${money(x.data.price)}</div>${isMgr ? `<button class="x" data-del="${x.id}" aria-label="حذف">${ic('x')}</button>` : ''}</div>`).join('')
+      body = `${isMgr ? `<button class="btn primary block shoot" data-shoot>${ic('camera')} صوّر منتج وضيفه</button><form class="addrow" id="f-item"><input class="input" id="i-name" placeholder="الصنف، مثلاً: ربطة خبز" autocomplete="off"><input class="input qty" id="i-price" inputmode="decimal" placeholder="السعر" autocomplete="off"><button class="btn primary" aria-label="ضيف">${ic('plus')}</button></form>` : ''}
+        <div class="list">${rows.length ? rows.map((x) => `<div class="txn">${itemThumb(x)}<div class="main" ${isMgr ? `data-item="${x.id}" role="button" tabindex="0"` : ''}><div class="kind">${esc(x.data.name)}</div></div><div class="amt">${money(x.data.price)}</div>${isMgr ? `<button class="x" data-del="${x.id}" aria-label="حذف">${ic('x')}</button>` : ''}</div>`).join('')
           : '<div class="empty">ضيف أكتر الأصناف اللي بينباعوا دين مع أسعارهم. لما تسجّل دين بتكبس على الصنف وبينحسب لحاله.</div>'}</div>
-        <div class="hint" style="margin:10px 4px">لتغيير سعر صنف: اكتبه من جديد بنفس الاسم وبالسعر الجديد.</div>`;
+        <div class="hint" style="margin:10px 4px">${isMgr ? 'لتغيير السعر أو الاسم أو الصورة: اكبس على الصنف.' : ''}</div>`;
     } else {
       const day = cashDayKey || todayKey(), k = cashDay(day);
       const names = { open: 'بداية الدرج', sale: 'بيع كاش', out: 'مصروف', count: 'عدّ الدرج' };
@@ -1570,6 +1577,8 @@
       if (!n || !(v > 0)) return toast('اكتب الصنف والسعر');
       await saveExtra('item', { name: n, price: v }, extrasOf('item').find((x) => normName(x.data.name) === normName(n))); again('i-name');
     });
+    $app.querySelectorAll('[data-shoot]').forEach((b) => b.onclick = () => pickPhoto(true, productFromPhoto));
+    $app.querySelectorAll('[data-item]').forEach((b) => b.onclick = () => productForm({ item: S.extras.get(b.dataset.item) }));
     if (el('n-wa')) el('n-wa').onclick = () => { const left = extrasOf('need').filter((x) => !x.data.done); if (!left.length) return toast('كل شي انجاب');
       openWhatsApp('', `نواقص ${S.shop.name}:\n${left.map((x) => `- ${x.data.name}${x.data.qty ? ` (${x.data.qty})` : ''}`).join('\n')}`); };
     if (el('n-clear')) el('n-clear').onclick = async () => { for (const x of extrasOf('need').filter((y) => y.data.done)) await dropExtra(x); again(); };
@@ -1587,6 +1596,184 @@
         if (!(v > 0 || (v === 0 && (dir === 'open' || dir === 'count')))) return (m.querySelector('#k-err').textContent = 'اكتب المبلغ');
         const n = m.querySelector('#k-note');
         await saveExtra('cash', { day, dir, amount: v, note: (n && n.value.trim()) || null }); closeModal(); render(); toast('انحفظ');
+      };
+    });
+  }
+
+  // ---------- products by photo ----------
+  // The photo goes to our "product-photo" function, which names the product and looks for a clearer picture.
+  // Nothing is saved before the shopkeeper checks the name and types the price, and it still works by hand offline.
+  const itemThumb = (x) => (x.data.img ? `<img class="thumb" src="${esc(x.data.img)}" alt="">` : `<span class="thumb">${ic('image')}</span>`);
+
+  async function photoCall(body, ms = 60000) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
+    try {
+      const r = await fetch(`${CFG.supabaseUrl}/functions/v1/product-photo`, { method: 'POST', signal: ctl.signal,
+        headers: { apikey: CFG.supabaseKey, 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ key: S.shop.key }, body)) });
+      return await r.json();
+    } catch (e) { return { error: 'net' }; } finally { clearTimeout(timer); }
+  }
+
+  function pickPhoto(camera, done) {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.id = 'photo-input'; i.hidden = true;
+    if (camera) i.setAttribute('capture', 'environment');
+    const old = document.getElementById('photo-input'); if (old) old.remove();
+    i.onchange = () => { const f = i.files[0]; i.remove(); if (f) done(f); };
+    document.body.appendChild(i); i.click(); // kept in the page: some phones drop the answer of a loose input
+  }
+
+  const loadImg = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('bad image')); i.src = src; });
+  function draw(img, x, y, w, h, max, square) {
+    const k = Math.min(1, max / Math.max(w, h)), cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+    const c = document.createElement('canvas'), side = Math.max(cw, ch);
+    c.width = square ? side : cw; c.height = square ? side : ch;
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.imageSmoothingQuality = 'high'; g.drawImage(img, x, y, w, h, (c.width - cw) / 2, (c.height - ch) / 2, cw, ch);
+    return c;
+  }
+  // Pictures travel with the sync, so each one is kept to about 15 KB.
+  function small(c) {
+    let out = '';
+    for (const q of [0.82, 0.7, 0.55, 0.4, 0.25]) { out = c.toDataURL('image/jpeg', q); if (out.length < 20000) break; }
+    return out;
+  }
+  // Stretches the light so a photo taken in a dim shop looks clearer.
+  function brighten(c) {
+    const g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height), p = d.data, hist = new Uint32Array(256);
+    for (let i = 0; i < p.length; i += 4) hist[(p[i] * 3 + p[i + 1] * 6 + p[i + 2]) / 10 | 0]++;
+    const n = p.length / 4; let lo = 0, hi = 255, a = 0;
+    for (a = 0; lo < 40 && (a += hist[lo]) < n * 0.01;) lo++;
+    for (a = 0; hi > 170 && (a += hist[hi]) < n * 0.01;) hi--;
+    const k = 255 / (hi - lo); for (let i = 0; i < p.length; i += 4) for (let j = 0; j < 3; j++) p[i + j] = (p[i + j] - lo) * k;
+    g.putImageData(d, 0, 0); return c;
+  }
+  // The shop's own photo, cut around the product (or its middle when we do not know where it is).
+  function ownPicture(img, box) {
+    const W = img.naturalWidth, H = img.naturalHeight; let [t, l, b, r] = (box || []).map((v) => Math.min(1000, Math.max(0, v)) / 1000);
+    if (!box || !(b - t > 0.04) || !(r - l > 0.04)) { const s = Math.min(W, H); t = (H - s) / 2 / H; b = 1 - t; l = (W - s) / 2 / W; r = 1 - l; }
+    else { const p = 0.03; t = Math.max(0, t - p); l = Math.max(0, l - p); b = Math.min(1, b + p); r = Math.min(1, r + p); }
+    const w = (r - l) * W, h = (b - t) * H, s = Math.min(Math.max(w, h), W, H); // widen to a square where the photo allows
+    const w2 = Math.max(w, s), h2 = Math.max(h, s), x = Math.min(Math.max(0, l * W - (w2 - w) / 2), W - w2), y = Math.min(Math.max(0, t * H - (h2 - h) / 2), H - h2);
+    return small(brighten(draw(img, x, y, w2, h2, 300)));
+  }
+  async function readBarcode(img) {
+    try {
+      if (!('BarcodeDetector' in window)) return null;
+      const found = await new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a'] }).detect(img);
+      return found.length === 1 ? found[0].rawValue : null; // two products in one photo: do not guess
+    } catch (e) { return null; }
+  }
+
+  async function productFromPhoto(file) {
+    const url = URL.createObjectURL(file);
+    let img; try { img = await loadImg(url); } catch (e) { URL.revokeObjectURL(url); return toast('ما قدرت أفتح الصورة، جرّب كمان مرة'); }
+    let stopped = false, code = null;
+    openModal(`<h2>عم أتعرف على المنتج…</h2><div class="looking"><img src="${url}" alt=""><div class="hint" style="margin:12px 0 0" aria-live="polite">ثواني، بدوّر على اسمه وعلى صورة أوضح إله</div></div>
+      <button class="btn block" id="pp-hand">بكتبه بإيدي</button>`, (m) => { m.querySelector('#pp-hand').onclick = () => finish({ error: 'skip' }); });
+    const view = $modal.firstChild;
+    const finish = (res) => {
+      if (stopped) return; stopped = true;
+      if ($modal.firstChild !== view) return URL.revokeObjectURL(url); // closed meanwhile
+      const mine = ownPicture(img, res.box); URL.revokeObjectURL(url);
+      productForm({ name: res.name, barcode: res.barcode || code, own: mine, pictures: res.pictures || [], error: res.error, ai: res.ai });
+    };
+    code = await readBarcode(img);
+    const known = code && extrasOf('item').find((x) => x.data.barcode === code);
+    if (known) { if (!stopped && $modal.firstChild === view) { stopped = true; productForm({ item: known, known: true }); } URL.revokeObjectURL(url); return; }
+    if (!navigator.onLine) return finish({ error: 'net' });
+    const res = await photoCall({ barcode: code, image: draw(img, 0, 0, img.naturalWidth, img.naturalHeight, 1024).toDataURL('image/jpeg', 0.85).split(',')[1] });
+    const pics = [];
+    for (const p of res.pictures || []) { try { const i = await loadImg(p.src); pics.push(small(draw(i, 0, 0, i.naturalWidth, i.naturalHeight, 300, true))); } catch (e) { /* skip a broken picture */ } }
+    finish(Object.assign({}, res, { pictures: pics }));
+  }
+
+  // p: {item} to edit one, or what the photo gave: {name, barcode, own, pictures, error, ai}
+  function productForm(p) {
+    const old = p.item, d = old ? old.data : {}, isMgr = S.role === 'manager';
+    if (!isMgr) return;
+    const pics = old ? (d.img ? [{ src: d.img, label: 'الصورة' }] : [])
+      : [...p.pictures.map((src) => ({ src, label: 'صورة أوضح' })), { src: p.own, label: 'صورتك' }];
+    let pick = pics.length ? pics[0].src : null;
+    const why = old ? '' : p.error === 'net' ? 'ما في نت، أو النت ضعيف. اكتب الاسم بإيدك وبينحفظ عادي.'
+      : p.error === 'quota' ? 'خلصت المرات المجانية من جوجل لهلأ. اكتب الاسم بإيدك أو جرّب بعدين.'
+      : p.error === 'key' ? 'مفتاح جوجل ما عاد شغّال. غيّره من الإعدادات.'
+      : p.error === 'skip' || p.name ? '' : p.error ? 'ما زبط التعرف هالمرة. اكتب الاسم بإيدك.'
+      : p.ai === false ? '' : 'ما عرفت شو هاد المنتج. اكتب اسمه، أو صوّره من قدّام وبضو أحسن.';
+    const setup = !old && p.ai === false && !p.name;
+    openModal(`<h2>${old ? 'تعديل الصنف' : 'منتج جديد'}</h2>
+      ${p.known ? '<div class="warn">هاد الصنف موجود عندك من قبل. بتقدر تغيّر سعره من هون.</div>' : ''}
+      ${why ? `<div class="warn">${why}</div>` : ''}
+      ${setup ? `<div class="warn">التعرف على الاسم من الصورة لسا مش مفعّل. <button class="btn block" id="p-ai" style="margin-top:8px">فعّله هلأ (مجاني)</button></div>` : ''}
+      <div class="pics" id="p-pics"></div>
+      <label class="field"><span>اسم الصنف</span><input class="input" id="p-name" value="${esc(old ? d.name : p.name || '')}" maxlength="80" autocomplete="off"></label>
+      <div id="p-dup"></div>
+      <button class="btn block" id="p-find" style="margin-bottom:12px">${ic('search')} دوّر على صورة بالاسم</button>
+      <label class="field"><span>السعر (${CUR})</span><input class="input money" id="p-price" inputmode="decimal" placeholder="0" value="${old ? esc(d.price) : ''}" autocomplete="off"></label>
+      <div class="error" id="p-err"></div>
+      <div class="row2">${old ? `<button class="btn" id="p-photo">${ic('camera')} صورة جديدة</button>` : `<button class="btn" id="p-next">${ic('camera')} حفظ وصوّر غيره</button>`}<button class="btn primary" id="p-save">حفظ</button></div>
+      <button class="btn block" data-close style="margin-top:10px">إلغاء</button>`, (m) => {
+      const q = (s) => m.querySelector(s), nameEl = q('#p-name'), priceEl = q('#p-price');
+      const paint = () => {
+        q('#p-pics').innerHTML = pics.map((x, i) => `<button type="button" data-p="${i}" class="${x.src === pick ? 'on' : ''}" aria-pressed="${x.src === pick}"><img src="${esc(x.src)}" alt="">${x.label}</button>`).join('');
+        m.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => { pick = pics[b.dataset.p].src; paint(); });
+      };
+      paint();
+      const twin = () => extrasOf('item').find((x) => (!old || x.id !== old.id) && normName(x.data.name) === normName(nameEl.value));
+      const dup = () => { const t = nameEl.value.trim() && twin(); q('#p-dup').innerHTML = t ? `<div class="warn">في صنف بنفس الاسم وسعره ${money(t.data.price)}. ${old ? 'غيّر الاسم عشان ما يختلطوا.' : 'إذا حفظت، بيتحدّث هو بدل ما يتكرر.'}</div>` : ''; };
+      nameEl.oninput = dup; dup();
+      q('#p-find').onclick = async () => {
+        const name = nameEl.value.trim(), b = q('#p-find'); if (!name) { nameEl.focus(); return toast('اكتب الاسم أول'); }
+        b.disabled = true; b.textContent = 'عم أدوّر…';
+        const r = await photoCall({ action: 'find', name }, 30000), got = [];
+        for (const x of r.pictures || []) { try { const i = await loadImg(x.src); got.push({ src: small(draw(i, 0, 0, i.naturalWidth, i.naturalHeight, 300, true)), label: 'من البحث', found: true }); } catch (e) { /* skip */ } }
+        b.disabled = false; b.innerHTML = `${ic('search')} دوّر على صورة بالاسم`;
+        if (!got.length) return toast(r.error === 'net' ? 'ما في نت، جرّب كمان شوي' : 'ما لقيت صورة. جرّب اسم الماركة بالإنجليزي', 4000);
+        pics.splice(0, pics.length, ...pics.filter((x) => !x.found || x.src === pick), ...got); paint(); // the shopkeeper picks: a name can bring look-alikes
+      };
+      setTimeout(() => (nameEl.value ? priceEl : nameEl).focus(), 50);
+      const save = async () => {
+        const n = nameEl.value.trim().slice(0, 80), v = parseAmount(priceEl.value), t = twin();
+        if (!n) { q('#p-err').textContent = 'اكتب اسم الصنف'; nameEl.focus(); return false; }
+        if (!(v > 0)) { q('#p-err').textContent = 'حط السعر'; priceEl.focus(); return false; }
+        if (old && t) { q('#p-err').textContent = 'في صنف تاني بنفس الاسم'; return false; }
+        const data = { name: n, price: v, img: pick };
+        if (!old && p.barcode) data.barcode = p.barcode;
+        await saveExtra('item', data, (old && S.extras.get(old.id)) || t);
+        closeModal(); render(); toast(`انحفظ ${n}`); return true;
+      };
+      q('#p-save').onclick = save;
+      priceEl.onkeydown = (e) => { if (e.key === 'Enter') save(); };
+      q('[data-close]').onclick = closeModal;
+      if (q('#p-next')) q('#p-next').onclick = async () => { if (await save()) pickPhoto(true, productFromPhoto); };
+      if (q('#p-ai')) q('#p-ai').onclick = photoSetup;
+      if (q('#p-photo')) q('#p-photo').onclick = () => pickPhoto(true, async (f) => {
+        const u = URL.createObjectURL(f);
+        try { const src = ownPicture(await loadImg(u)); pics.splice(0, pics.length, ...pics.filter((x) => x.src === d.img), { src, label: 'الجديدة' }); pick = src; paint(); }
+        catch (e) { toast('ما قدرت أفتح الصورة'); } finally { URL.revokeObjectURL(u); }
+      });
+    });
+  }
+
+  // One time per shop: the key is checked and kept on the server, never on the phones.
+  function photoSetup() {
+    openModal(`<h2>تفعيل التعرف على المنتجات</h2><div class="card">
+      <p style="margin-top:0">التعرف بيشتغل بخدمة Gemini من جوجل، وبدها مفتاح مجاني باسمك. مرة وحدة بس، لكل جوالات المحل.</p>
+      <ol class="steps"><li>افتح صفحة المفاتيح وادخل بحساب جوجل تبعك.</li><li>اضغط <b dir="ltr">Create API key</b> وانسخ المفتاح.</li><li>ارجع لهون والصقه.</li></ol>
+      <a class="btn block" style="text-align:center;text-decoration:none;color:inherit" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">افتح صفحة المفاتيح</a></div>
+      <label class="field"><span>المفتاح</span><input class="input" id="ai-key" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <div class="hint">بالخطة المجانية، جوجل ممكن تستعمل صور المنتجات لتحسين خدماتها. صوّر المنتج لحاله، بدون ناس أو أوراق. الديون والزباين ما بينبعتوا.</div>
+      <div class="error" id="ai-err" role="alert"></div>
+      <div class="row2"><button class="btn" data-close>بعدين</button><button class="btn primary" id="ai-save">فعّل</button></div>`, (m) => {
+      const b = m.querySelector('#ai-save'), err = m.querySelector('#ai-err');
+      m.querySelector('[data-close]').onclick = closeModal;
+      b.onclick = async () => {
+        const gemini = m.querySelector('#ai-key').value.trim(); err.textContent = '';
+        if (!gemini) return (err.textContent = 'الصق المفتاح أول');
+        b.disabled = true; b.textContent = 'عم أفحصه…';
+        const r = await photoCall({ action: 'set_key', gemini }, 25000);
+        b.disabled = false; b.textContent = 'فعّل';
+        if (!r.ok) return (err.textContent = r.error === 'key' ? 'جوجل ما قبلت المفتاح. انسخه كامل وجرّب.' : r.error === 'net' ? 'ما في نت، جرّب كمان شوي.' : 'ما زبطت، جرّب كمان شوي.');
+        await saveSettings({ photoAi: true }); closeModal(); render(); toast('تفعّل التعرف، صوّر أول منتج');
       };
     });
   }
@@ -1678,16 +1865,14 @@
 
   // Shown once per phone after the update
   function whatsNew() {
-    try { if (localStorage.getItem('nono-news') === '3') return; localStorage.setItem('nono-news', '3'); } catch (e) { return; }
-    if ($modal.firstChild) return;
-    const offer = bioOk && !bioUsable();
-    openModal(`<h2>شكل جديد للدفتر</h2><div class="card news">
-      ${offer ? `<p><span class="tic p">${ic('finger')}</span><span><b>افتح بالبصمة</b> بدل الرمز. الرمز بيضل شغّال احتياط، وبتقدر توقفها من الإعدادات.</span></p>` : ''}
-      <p><span class="tic p">${ic('adduser')}</span><span>زر <b>إضافة زبون</b> صار جنب البحث، وما عاد يغطي على المبالغ.</span></p>
-      <p><span class="tic p">${ic('book')}</span><span>خط وأيقونات أوضح، ورصيد كل زبون بأول الصفحة.</span></p></div>
-      ${offer ? `<button class="btn primary block" id="nw-bio">${ic('finger')} فعّل البصمة</button><button class="btn block" data-close style="margin-top:8px">مش هلأ</button>` : '<button class="btn primary block" data-close>يلا</button>'}`, (m) => {
+    try { if (localStorage.getItem('nono-news') === '4') return; localStorage.setItem('nono-news', '4'); } catch (e) { return; }
+    if ($modal.firstChild || S.role !== 'manager') return;
+    openModal(`<h2>ضيف منتجاتك بالتصوير</h2><div class="card news">
+      <p><span class="tic p">${ic('camera')}</span><span>صوّر المنتج، والتطبيق بيكتب اسمه وبيجيب صورة أوضح إله. إنت بس حط <b>السعر</b>.</span></p>
+      <p><span class="tic p">${ic('store')}</span><span>بتلاقيها بـ<b>المحل</b>، تحت <b>الأصناف</b>.</span></p></div>
+      <button class="btn primary block" id="nw-go">${ic('camera')} وديني عليها</button><button class="btn block" data-close style="margin-top:8px">بعدين</button>`, (m) => {
       m.querySelector('[data-close]').onclick = closeModal;
-      const b = m.querySelector('#nw-bio'); if (b) b.onclick = async () => { if (await bioEnable()) closeModal(); };
+      m.querySelector('#nw-go').onclick = () => { closeModal(); go('shop', { tab: 'items' }); };
     });
   }
 
